@@ -27,35 +27,30 @@
   "hours": 1,
   "location": "قاعة التدريب بفندق الصفوة",
   "status": "completed",
-  "department": "A&G (ACCOUNTS & EXECUTIVE OFFICE)",
+  "department": "الإدارة العامة والحسابات",
   "notes": null,
   "createdAt": "2026-12-06T09:47:48.000Z",
   "updatedAt": "2026-12-08T08:52:14.000Z",
   "departments": [
-   "A&G (ACCOUNTS & EXECUTIVE OFFICE)",
-   "CONCIERGE",
-   "HOUSE KEEPING",
-   "HUMAN RESOURCES",
-   "KITCHEN",
-   "LAUNDRY",
-   "MASJID",
-   "RESTAURANT",
-   "STEWARDING",
-   "SUPPLY CHAINS",
+   "الإدارة العامة والحسابات",
+   "الكونسيرج",
+   "التدبير الفندقي",
+   "الموارد البشرية",
+   "المطبخ",
+   "المغسلة",
+   "المسجد",
+   "المطاعم",
+   "الاستيوارد",
+   "سلاسل الإمداد",
    "TNS",
    "الأغذية والمشروبات",
-   "الإدارة العامة والحسابات",
    "الاستقبال",
-   "التدبير الفندقي",
    "الحجوزات",
    "الصيانة والهندسة",
    "الكاشير",
    "المبيعات والتسويق",
-   "الموارد البشرية",
    "المواقف",
-   "تقنية المعلومات",
-   "سلاسل الإمداد",
-   "قسم المطبخ"
+   "تقنية المعلومات"
   ]
  },
  {
@@ -68,12 +63,12 @@
   "hours": 1,
   "location": "قاعة التدريب -فندق الصفوة",
   "status": "planned",
-  "department": "HOUSE KEEPING",
+  "department": "التدبير الفندقي",
   "notes": "التدريب شامل لجميع الاقسام التشغيلية",
   "createdAt": "2026-12-06T10:18:35.000Z",
   "updatedAt": "2026-12-06T10:18:35.000Z",
   "departments": [
-   "HOUSE KEEPING"
+   "التدبير الفندقي"
   ]
  }
 ]

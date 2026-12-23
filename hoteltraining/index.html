@@ -192,7 +192,8 @@ async function sbDeleteItem(key,id){
 }
 /* صفوف الحسابات والأدوار ومنح البريد وطلبات الاستعادة في sadaa_accounts */
 function accountRows(){
-  const rows=[{id:"__seeded__",data:{kind:"meta",seededAt:window._seededAt||new Date().toISOString()}}];
+  const rows=[{id:"__seeded__",data:{kind:"meta",seededAt:window._seededAt||new Date().toISOString()}},
+    {id:"__departments__",data:{kind:"departments",list:[...(overlay.customDepartments||[])]}}];
   allAccounts().forEach(a=>rows.push({id:"acc:"+(a.no||a.email),data:{kind:"account",...a}}));
   (overlay.emailGrants||[]).forEach(g=>rows.push({id:"grant:"+g.id,data:{kind:"emailGrant",...g}}));
   (overlay.resetRequests||[]).forEach(r=>rows.push({id:"reset:"+r.id,data:{kind:"resetRequest",...r}}));
@@ -236,10 +237,12 @@ function applyOverlay(key,base){
   return list.concat(o.added.filter(x=>!o.deleted.includes(x.id)));
 }
 function ovAdd(key,item){
+  normalizeDeptFields(item);
   overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};
   overlay[key].added.push(item);saveOverlay(true);sbUpsertItem(key,item);
 }
 function ovEdit(key,id,patch,base){
+  normalizeDeptFields(patch);
   overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};
   const a=overlay[key].added.find(x=>x.id===id);
   if(a)Object.assign(a,patch);else overlay[key].edited[id]={...(overlay[key].edited[id]||{}),...patch};
@@ -250,6 +253,71 @@ function ovEdit(key,id,patch,base){
 function ovDel(key,id){
   overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};
   overlay[key].deleted.push(id);saveOverlay(true);sbDeleteItem(key,id);
+}
+
+/* ===== توحيد مسميات الأقسام: دمج المكرر عربي/إنجليزي في مسمى عربي واحد ===== */
+const DEPT_UNIFY={
+  "HOUSE KEEPING":"التدبير الفندقي","Housekeeping":"التدبير الفندقي","الإشراف الداخلي":"التدبير الفندقي",
+  "KITCHEN":"المطبخ","قسم المطبخ":"المطبخ",
+  "SUPPLY CHAINS":"سلاسل الإمداد",
+  "RESTAURANT":"المطاعم",
+  "LAUNDRY":"المغسلة","الغسيل":"المغسلة",
+  "MASJID":"المسجد",
+  "STEWARDING":"الاستيوارد",
+  "A&G (ACCOUNTS & EXECUTIVE OFFICE)":"الإدارة العامة والحسابات",
+  "CONCIERGE":"الكونسيرج",
+  "HUMAN RESOURCES":"الموارد البشرية",
+  "FRONT OFFICE":"الاستقبال","F&B":"الأغذية والمشروبات","FOOD & BEVERAGE":"الأغذية والمشروبات",
+  "ENGINEERING":"الصيانة والهندسة","MAINTENANCE":"الصيانة والهندسة"};
+const DEPT_UNIFY_LC={};
+Object.entries(DEPT_UNIFY).forEach(([k,v])=>DEPT_UNIFY_LC[k.toLowerCase()]=v);
+function normalizeDeptName(v){
+  if(v==null)return v;
+  const t=String(v).trim().replace(/\s+/g," ");
+  return DEPT_UNIFY[t]||DEPT_UNIFY_LC[t.toLowerCase()]||t;
+}
+function normalizeDeptFields(item){
+  if(!item||typeof item!=="object")return false;
+  let changed=false;
+  if(item.department){const n=normalizeDeptName(item.department);
+    if(n!==item.department){item.department=n;changed=true;}}
+  if(Array.isArray(item.departments)){
+    const n=[...new Set(item.departments.map(normalizeDeptName).filter(Boolean))];
+    if(JSON.stringify(n)!==JSON.stringify(item.departments)){item.departments=n;changed=true;}}
+  if(item.dept&&item.dept!=="الكل"){const n=normalizeDeptName(item.dept);
+    if(n!==item.dept){item.dept=n;changed=true;}}
+  return changed;
+}
+let pendingDeptWriteback={}; /* key -> Map(id->item): قيم موحّدة بانتظار الكتابة رجوعاً لقاعدة البيانات */
+let deptMetaDirty=false;
+function normalizeAllDepts(){
+  for(const key of Object.keys(SB_TABLES)){
+    (BASE[key]||[]).forEach(item=>{
+      if(normalizeDeptFields(item)){
+        pendingDeptWriteback[key]=pendingDeptWriteback[key]||new Map();
+        pendingDeptWriteback[key].set(String(item.id),item);
+      }});
+    const o=overlay[key];
+    if(o){(o.added||[]).forEach(normalizeDeptFields);
+      Object.values(o.edited||{}).forEach(normalizeDeptFields);}
+  }
+  (overlay.accounts||[]).forEach(a=>{if(normalizeDeptFields(a))deptMetaDirty=true;});
+  if(Array.isArray(overlay.customDepartments)){
+    const n=[...new Set(overlay.customDepartments.map(normalizeDeptName).filter(Boolean))];
+    if(JSON.stringify(n)!==JSON.stringify(overlay.customDepartments)){
+      overlay.customDepartments=n;deptMetaDirty=true;}
+  }
+}
+async function writebackDeptChanges(){
+  const keys=Object.keys(pendingDeptWriteback).filter(k=>pendingDeptWriteback[k].size);
+  if(!sb||!sbReady||!keys.length)return;
+  setSaved("sync");
+  try{
+    for(const key of keys)
+      await upsertRows(SB_TABLES[key],
+        [...pendingDeptWriteback[key].values()].map(item=>({id:item.id,data:item})));
+    pendingDeptWriteback={};setSaved("cloud");
+  }catch(e){console.error(e);setSaved("error");}
 }
 
 /* زرع البيانات الحالية في Supabase مرة واحدة (بيد مدير تدريب) */
@@ -266,6 +334,7 @@ async function seedSupabase(){
     for(const key of Object.keys(SB_TABLES)){
       BASE[key]=JSON.parse(JSON.stringify(D[key]));delete overlay[key];
     }
+    pendingDeptWriteback={};deptMetaDirty=false;
     saveSnapshot();saveOverlay(true);refreshData();
   }finally{sbLoading=false;}
 }
@@ -273,6 +342,7 @@ async function seedSupabase(){
 async function loadFromSupabase(){
   if(!sb){setSaved("local");return;}
   setSaved("sync");
+  pendingDeptWriteback={};deptMetaDirty=false;
   try{
     const accRows=await fetchAll("sadaa_accounts");
     const meta=accRows.find(r=>r.id==="__seeded__");
@@ -322,11 +392,18 @@ async function loadFromSupabase(){
         if(!cur||String(p.updatedAt||"")>String(cur.updatedAt||"")){merged.set(planKey(p),p);plansDirty=true;}
       });
       overlay.monthlyPlans=[...merged.values()];
+      const dbDeptRow=accRows.find(r=>r.id==="__departments__");
+      const dbDepts=(dbDeptRow&&Array.isArray(dbDeptRow.data.list))
+        ?dbDeptRow.data.list.map(normalizeDeptName):[];
+      const localDepts=(overlay.customDepartments||[]).map(normalizeDeptName);
+      overlay.customDepartments=[...new Set([...dbDepts,...localDepts].filter(Boolean))];
+      var deptsDirty=localDepts.some(d=>!dbDepts.includes(d));
       saveSnapshot();saveOverlay(true);refreshData();
       sbReady=true;setSaved("cloud");showPage(curPage);applyPerms();
-      needMetaSync=plansDirty;
+      needMetaSync=plansDirty||deptsDirty||deptMetaDirty;deptMetaDirty=false;
     }finally{sbLoading=false;}
     if(needMetaSync)scheduleMetaSync();
+    await writebackDeptChanges(); /* تثبيت المسميات الموحّدة في قاعدة البيانات */
   }catch(e){
     console.error("Supabase load failed",e);
     sbReady=false;setSaved("local");
@@ -354,21 +431,19 @@ const myRole=()=>currentAccount().role||"مدير تدريب";
 const isAdmin=()=>myRole()==="مدير تدريب";
 const isViewer=()=>myRole()==="مشاهد";
 const isTrainer=()=>myRole()==="مدرب قسم";
-const myDept=()=>isTrainer()?(currentAccount().dept||""):"";
+const myDept=()=>isTrainer()?(normalizeDeptName(currentAccount().dept||"")||""):"";
 function guardEdit(){if(isViewer()){alert("صلاحية المشاهد للعرض فقط");return false;}return true;}
 function guardAdmin(){if(!isAdmin()){alert("هذه الصلاحية لمدير التدريب فقط");return false;}return true;}
-const DEPT_ALIASES=[["التدبير الفندقي","HOUSE KEEPING","Housekeeping","الإشراف الداخلي"],["الاستقبال","FRONT OFFICE","Front Office"],["الأغذية والمشروبات","F&B","FOOD & BEVERAGE"],["المطبخ","KITCHEN"],["الصيانة والهندسة","ENGINEERING","MAINTENANCE"],["الأمن والسلامة","SECURITY"],["الغسيل","LAUNDRY"],["المشتريات والمخازن","PURCHASING","STORES"],["قسم التدريب","TRAINING"]];
 function deptMatch(a,b){
   if(!a||!b)return false;
-  a=String(a).trim();b=String(b).trim();
-  if(a===b)return true;
-  return DEPT_ALIASES.some(g=>g.includes(a)&&g.includes(b));
+  return normalizeDeptName(a)===normalizeDeptName(b);
 }
 function scopeDept(list,field="department"){
   const d=myDept();if(!d)return list;
   return list.filter(x=>deptMatch(x[field],d)||(Array.isArray(x.departments)&&x.departments.some(v=>deptMatch(v,d))));
 }
 function applyPerms(){
+  if($("addDeptBtn"))$("addDeptBtn").style.display=isAdmin()?"":"none";
   document.querySelectorAll("#nav button").forEach(b=>{
     if(b.dataset.page==="users")b.style.display=isAdmin()?"":"none";});
   const who=$("whoNo");
@@ -390,6 +465,7 @@ let D={}; /* البيانات بعد الطبقة */
 let BASE={};
 async function loadJSON(p){const r=await fetch(p);return r.json();}
 function refreshData(){
+  normalizeAllDepts();
   D.staff=applyOverlay("staff",BASE.staff);
   D.courses=applyOverlay("courses",BASE.courses);
   D.skills=applyOverlay("skills",BASE.skills);
@@ -397,7 +473,16 @@ function refreshData(){
   D.trainers=applyOverlay("trainers",BASE.trainers);
   D.courseSkills=applyOverlay("courseSkills",BASE.courseSkills);
 }
-const depts=()=>[...new Set(D.staff.map(e=>e.department).filter(Boolean))].sort();
+const depts=()=>{
+  const s=new Set();
+  (D.staff||[]).forEach(e=>e.department&&s.add(normalizeDeptName(e.department)));
+  (D.trainers||[]).forEach(t=>t.department&&s.add(normalizeDeptName(t.department)));
+  (D.courses||[]).forEach(c=>(c.departments||[c.department]).forEach(d=>d&&s.add(normalizeDeptName(d))));
+  (D.records||[]).forEach(r=>r.department&&s.add(normalizeDeptName(r.department)));
+  allAccounts().forEach(a=>a.dept&&a.dept!=="الكل"&&s.add(normalizeDeptName(a.dept)));
+  (overlay.customDepartments||[]).forEach(d=>d&&s.add(normalizeDeptName(d)));
+  return [...s].sort();
+};
 const newId=()=>Date.now()+Math.floor(Math.random()*1000);
 /* ===== الأقسام ===== */
 const PAGES=[
@@ -428,6 +513,7 @@ function buildPages(){
       <input id="staffSearch" placeholder="بحث بالاسم أو الرقم الوظيفي…" style="flex:2;min-width:200px">
       <select id="staffDept" style="flex:1;min-width:180px"></select>
       <button class="btn" onclick="staffModal()">+ إضافة موظف</button>
+      <button class="btn secondary" id="addDeptBtn" onclick="deptModal()">+ إضافة قسم جديد</button>
     </div><p class="muted">المعروض: <b id="staffCount"></b></p>
     <div style="overflow-x:auto"><table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>الإدارة</th><th>المسمى</th><th>البريد</th><th>الحالة</th><th></th></tr></thead>
     <tbody id="staffRows"></tbody></table></div></div>`)
@@ -528,7 +614,8 @@ function planTotals(list){return list.reduce((a,x)=>({newStaff:a.newStaff+(+x.ne
 function planSummaryHTML(){
   const h=hijriNow();
   const scopedTrainers=scopeDept(D.trainers);
-  const tdepts=[...new Set(scopedTrainers.map(t=>t.department).filter(Boolean))].sort();
+  if(dashPlanDept)dashPlanDept=normalizeDeptName(dashPlanDept);
+  const tdepts=depts();
   const trainers=dashPlanDept?scopedTrainers.filter(t=>t.department===dashPlanDept):scopedTrainers;
   const ids=new Set(trainers.map(t=>t.id));
   const plans=monthlyPlans().filter(x=>x.monthKey===h.key&&ids.has(x.trainerId));
@@ -573,8 +660,9 @@ function renderDash(){
 function statusBadge(s){const a=String(s||"").replace(/\s/g,"")==="active";
   return `<span class="badge ${a?"green":"grey"}">${a?"نشط":esc(s||"—")}</span>`;}
 function renderStaff(){
-  const sel=$("staffDept");
-  if(sel.options.length<=1)sel.innerHTML=`<option value="">كل الإدارات</option>`+depts().map(d=>`<option>${esc(d)}</option>`).join("");
+  const sel=$("staffDept");const curDept=sel.value;
+  sel.innerHTML=`<option value="">كل الإدارات</option>`+depts().map(d=>`<option>${esc(d)}</option>`).join("");
+  sel.value=curDept;
   if(isTrainer()){sel.value=myDept();sel.disabled=true;}
   const q=$("staffSearch").value.trim(),d=sel.value;
   const list=scopeDept(D.staff).filter(e=>(!d||deptMatch(e.department,d))&&(!q||e.name.includes(q)||String(e.employeeNo).includes(q)));
@@ -611,6 +699,29 @@ function saveStaff(){
   if(editId)ovEdit("staff",editId,v);else ovAdd("staff",{id:newId(),...v});
   refreshData();closeModal();renderStaff();if(curPage==="dash")renderDash();
 }
+function deptModal(){
+  if(!guardAdmin())return;
+  openModal(`<h3>إضافة قسم جديد</h3>
+   <p class="muted">سيظهر القسم في كل القوائم والفلاتر، ويُحفظ في قاعدة البيانات.</p>
+   ${fld("اسم القسم *",inp("f_deptName","","مثال: الأمن والسلامة"))}
+   ${modalFoot("حفظ القسم","saveDept()")}`);
+  $("f_deptName").focus();
+}
+function saveDept(){
+  if(!guardAdmin())return;
+  const name=$("f_deptName").value.trim().replace(/\s+/g," ");
+  if(!name)return alert("أدخل اسم القسم");
+  const unified=normalizeDeptName(name);
+  if(unified!==name)
+    return alert("«"+name+"» مسمى قديم مدمج في قسم «"+unified+"» الموجود أصلاً");
+  if(depts().some(d=>d.toLowerCase()===unified.toLowerCase()))
+    return alert("قسم «"+unified+"» موجود أصلاً");
+  overlay.customDepartments=overlay.customDepartments||[];
+  overlay.customDepartments.push(unified);
+  saveOverlay(); /* يُزامَن إلى قاعدة البيانات، ويبقى محلياً عند انقطاع الاتصال */
+  refreshData();closeModal();renderStaff();applyPerms();
+  alert("أُضيف قسم «"+unified+"» وسيظهر في كل القوائم والفلاتر");
+}
 function delItem(key,id,label){
   if(!guardEdit())return;
   if(key==="skills"&&!guardAdmin())return;
@@ -622,8 +733,9 @@ function delItem(key,id,label){
 /* ===== مدربو الأقسام ===== */
 function renderTrainers(){
   const sel=$("trDept");
-  const tdepts=[...new Set(D.trainers.map(t=>t.department).filter(Boolean))].sort();
-  if(sel.options.length<=1)sel.innerHTML=`<option value="">كل الأقسام</option>`+tdepts.map(d=>`<option>${esc(d)}</option>`).join("");
+  const tdepts=depts();const curDept=sel.value;
+  sel.innerHTML=`<option value="">كل الأقسام</option>`+tdepts.map(d=>`<option>${esc(d)}</option>`).join("");
+  sel.value=curDept;
   if(isTrainer()){sel.disabled=true;}
   const q=$("trSearch").value.trim(),d=sel.value;
   const list=scopeDept(D.trainers).filter(t=>(!d||deptMatch(t.department,d))&&(!q||t.name.includes(q)));

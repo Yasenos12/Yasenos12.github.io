@@ -5,7 +5,7 @@
   "employeeNo": "8365",
   "name": "محمد صادق حسين أحمد",
   "jobTitle": "مشرف أدوار",
-  "department": "HOUSE KEEPING",
+  "department": "التدبير الفندقي",
   "status": "active",
   "notes": null
  },
@@ -15,7 +15,7 @@
   "employeeNo": "2213333180",
   "name": "حمادة رجب عبد الله سعد",
   "jobTitle": "رئيس قسم الخبازة",
-  "department": "KITCHEN",
+  "department": "المطبخ",
   "status": "active",
   "notes": null
  },
@@ -135,7 +135,7 @@
   "employeeNo": "7470",
   "name": "حسين كمال حسين أبو غياض",
   "jobTitle": "الشيف العمومي",
-  "department": "قسم المطبخ",
+  "department": "المطبخ",
   "status": "active",
   "notes": null
  },
@@ -145,7 +145,7 @@
   "employeeNo": "4403",
   "name": "علي عبد الحميد علي الشيمي",
   "jobTitle": "مساعد الشيف العمومي",
-  "department": "قسم المطبخ",
+  "department": "المطبخ",
   "status": "active",
   "notes": null
  }
