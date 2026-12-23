@@ -95,6 +95,7 @@ section.page.active{display:block}
     <div class="row" style="justify-content:center;margin-top:14px">
       <button class="btn" id="loginBtn">دخول</button>
       <button class="btn secondary" id="registerBtn">إنشاء حساب</button>
+      <button class="btn secondary" onclick="requestReset()">طلب استعادة كلمة المرور</button>
     </div>
   </section>
 </div>
@@ -146,6 +147,59 @@ function ovEdit(key,id,patch,base){
   saveOverlay();}
 function ovDel(key,id){overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};overlay[key].deleted.push(id);saveOverlay();}
 
+/* ===== الصلاحيات ===== */
+const ROLES_ACC=["مدير تدريب","مدرب قسم","مشاهد"];
+const BASE_ACCOUNTS=[
+ {no:"8271",name:"Yaseen Hasan",email:"yaseen.hasan@istinara.net",role:"مدير تدريب",dept:"الكل",status:"مفعّل",notice:"تم الإشعار"},
+ {no:"8370",name:"عبدالرحمن خزامي",email:"",role:"مدير تدريب",dept:"الكل",status:"من المنصة الأصلية",notice:"بانتظار الإشعار"},
+ {no:"",name:"Training",email:"training@sadaa.com.sa",role:"مدير تدريب",dept:"الكل",status:"من المنصة الأصلية",notice:"بانتظار الإشعار"}];
+function allAccounts(){
+  const map=new Map();
+  BASE_ACCOUNTS.forEach(a=>map.set(a.no||a.email,{...a}));
+  (overlay.accounts||[]).forEach(a=>map.set(String(a.no),{...map.get(String(a.no)),...a}));
+  (overlay.revokedAdmins||[]).forEach(no=>{const a=map.get(String(no));if(a&&a.role==="مدير تدريب")a.role="مشاهد";});
+  return [...map.values()];
+}
+function currentAccount(){
+  const no=String(window._empNo||"");
+  return allAccounts().find(a=>String(a.no)===no)||{no,name:"الحساب الحالي",role:"مدير تدريب",dept:"الكل",status:"مفعّل"};
+}
+const myRole=()=>currentAccount().role||"مدير تدريب";
+const isAdmin=()=>myRole()==="مدير تدريب";
+const isViewer=()=>myRole()==="مشاهد";
+const isTrainer=()=>myRole()==="مدرب قسم";
+const myDept=()=>isTrainer()?(currentAccount().dept||""):"";
+function guardEdit(){if(isViewer()){alert("صلاحية المشاهد للعرض فقط");return false;}return true;}
+function guardAdmin(){if(!isAdmin()){alert("هذه الصلاحية لمدير التدريب فقط");return false;}return true;}
+const DEPT_ALIASES=[["التدبير الفندقي","HOUSE KEEPING","Housekeeping","الإشراف الداخلي"],["الاستقبال","FRONT OFFICE","Front Office"],["الأغذية والمشروبات","F&B","FOOD & BEVERAGE"],["المطبخ","KITCHEN"],["الصيانة والهندسة","ENGINEERING","MAINTENANCE"],["الأمن والسلامة","SECURITY"],["الغسيل","LAUNDRY"],["المشتريات والمخازن","PURCHASING","STORES"],["قسم التدريب","TRAINING"]];
+function deptMatch(a,b){
+  if(!a||!b)return false;
+  a=String(a).trim();b=String(b).trim();
+  if(a===b)return true;
+  return DEPT_ALIASES.some(g=>g.includes(a)&&g.includes(b));
+}
+function scopeDept(list,field="department"){
+  const d=myDept();if(!d)return list;
+  return list.filter(x=>deptMatch(x[field],d)||(Array.isArray(x.departments)&&x.departments.some(v=>deptMatch(v,d))));
+}
+function applyPerms(){
+  document.querySelectorAll("#nav button").forEach(b=>{
+    if(b.dataset.page==="users")b.style.display=isAdmin()?"":"none";});
+  const who=$("whoNo");
+  if(who&&window._empNo)who.textContent=window._empNo+" — "+myRole()+(myDept()?" — "+myDept():"");
+  if(isViewer()){
+    document.querySelectorAll("#pages button").forEach(b=>{
+      const oc=b.getAttribute("onclick")||"";
+      if(/(Modal|delItem|saveAssign)/.test(oc)&&!/attendanceModal/.test(oc))b.style.display="none";});
+    ["addBtn","delBtn"].forEach(id=>{if($(id))$(id).style.display="none";});
+    if($("notes"))$("notes").readOnly=true;
+  }
+  if(!isAdmin()){
+    document.querySelectorAll("#pages button").forEach(b=>{
+      if((b.getAttribute("onclick")||"").includes("skillModal"))b.style.display="none";});
+  }
+}
+
 let D={}; /* البيانات بعد الطبقة */
 let BASE={};
 async function loadJSON(p){const r=await fetch(p);return r.json();}
@@ -171,10 +225,11 @@ function buildNav(){
   document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>showPage(b.dataset.page));
 }
 function showPage(id){
+  if(id==="users"&&!isAdmin()){alert("قسم المستخدمين والصلاحيات لمدير التدريب فقط");id="dash";}
   curPage=id;buildNav();
   $("crumb").textContent=PAGES.find(p=>p[0]===id)[1];
   document.querySelectorAll("section.page").forEach(p=>p.classList.toggle("active",p.id==="page-"+id));
-  RENDER[id]&&RENDER[id]();
+  RENDER[id]&&RENDER[id]();applyPerms();
 }
 function pageShell(id,title,sub,inner){
   return `<section class="page" id="page-${id}"><h1 class="page">${title}</h1><p class="sub">${sub}</p>${inner}</section>`;
@@ -286,8 +341,9 @@ function planTotals(list){return list.reduce((a,x)=>({newStaff:a.newStaff+(+x.ne
 /* ===== لوحة المعلومات ===== */
 function planSummaryHTML(){
   const h=hijriNow();
-  const tdepts=[...new Set(D.trainers.map(t=>t.department).filter(Boolean))].sort();
-  const trainers=dashPlanDept?D.trainers.filter(t=>t.department===dashPlanDept):D.trainers;
+  const scopedTrainers=scopeDept(D.trainers);
+  const tdepts=[...new Set(scopedTrainers.map(t=>t.department).filter(Boolean))].sort();
+  const trainers=dashPlanDept?scopedTrainers.filter(t=>t.department===dashPlanDept):scopedTrainers;
   const ids=new Set(trainers.map(t=>t.id));
   const plans=monthlyPlans().filter(x=>x.monthKey===h.key&&ids.has(x.trainerId));
   const tot=planTotals(plans);
@@ -308,9 +364,10 @@ function planSummaryHTML(){
     <p class="muted">${plans.length} خطة مسجلة لهذا الشهر من ${trainers.length} مدرب قسم.</p></div>`;
 }
 function renderDash(){
-  const dc={};D.staff.forEach(e=>dc[e.department]=(dc[e.department]||0)+1);
-  const stats=[[D.staff.length,"موظف"],[Object.keys(dc).length,"إدارة"],[D.trainers.length,"مدرب قسم"],
-    [D.courses.length,"دورة"],[D.records.length,"سجل تدريب"],[D.skills.length,"مهارة"]];
+  const staff=scopeDept(D.staff),trainers=scopeDept(D.trainers),courses=scopeDept(D.courses),records=scopeDept(D.records);
+  const dc={};staff.forEach(e=>dc[e.department]=(dc[e.department]||0)+1);
+  const stats=[[staff.length,"موظف"],[Object.keys(dc).length,"إدارة"],[trainers.length,"مدرب قسم"],
+    [courses.length,"دورة"],[records.length,"سجل تدريب"],[D.skills.length,"مهارة"]];
   $("dashBody").innerHTML=`
    <div class="stats" style="margin-bottom:18px">${stats.map(([n,l])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("")}</div>
    <div class="card"><h3 style="margin-top:0;color:var(--purple)">إجراءات سريعة</h3><div class="row">
@@ -332,8 +389,9 @@ function statusBadge(s){const a=String(s||"").replace(/\s/g,"")==="active";
 function renderStaff(){
   const sel=$("staffDept");
   if(sel.options.length<=1)sel.innerHTML=`<option value="">كل الإدارات</option>`+depts().map(d=>`<option>${esc(d)}</option>`).join("");
+  if(isTrainer()){sel.value=myDept();sel.disabled=true;}
   const q=$("staffSearch").value.trim(),d=sel.value;
-  const list=D.staff.filter(e=>(!d||e.department===d)&&(!q||e.name.includes(q)||String(e.employeeNo).includes(q)));
+  const list=scopeDept(D.staff).filter(e=>(!d||deptMatch(e.department,d))&&(!q||e.name.includes(q)||String(e.employeeNo).includes(q)));
   $("staffCount").textContent=list.length;
   $("staffRows").innerHTML=list.slice(0,300).map(e=>`<tr>
     <td><span class="avatar">${esc((e.name||"؟").trim()[0])}</span><b>${esc(e.name)}</b>
@@ -346,6 +404,7 @@ function renderStaff(){
 }
 let editId=null;
 function staffModal(id){
+  if(!guardEdit())return;
   editId=id??null;const e=id?D.staff.find(x=>x.id===id):{};
   openModal(`<h3>${id?"تعديل موظف":"إضافة موظف"}</h3>
    ${fld("الاسم",inp("f_name",e.name))}
@@ -358,6 +417,7 @@ function staffModal(id){
    ${modalFoot("حفظ","saveStaff()")}`);
 }
 function saveStaff(){
+  if(!guardEdit())return;
   const v={name:$("f_name").value.trim(),employeeNo:$("f_no").value.trim(),department:$("f_dept").value,
     jobTitle:$("f_title").value.trim(),email:$("f_email").value.trim()||null,
     phone:$("f_phone").value.trim()||null,status:$("f_status").value};
@@ -366,6 +426,8 @@ function saveStaff(){
   refreshData();closeModal();renderStaff();if(curPage==="dash")renderDash();
 }
 function delItem(key,id,label){
+  if(!guardEdit())return;
+  if(key==="skills"&&!guardAdmin())return;
   if(!confirm("حذف "+label+"؟"))return;
   ovDel(key,id);refreshData();
   ({staff:renderStaff,trainers:renderTrainers,courses:renderCourses,skills:renderSkills,records:renderRecords}[key]||(()=>{}))();
@@ -376,8 +438,9 @@ function renderTrainers(){
   const sel=$("trDept");
   const tdepts=[...new Set(D.trainers.map(t=>t.department).filter(Boolean))].sort();
   if(sel.options.length<=1)sel.innerHTML=`<option value="">كل الأقسام</option>`+tdepts.map(d=>`<option>${esc(d)}</option>`).join("");
+  if(isTrainer()){sel.disabled=true;}
   const q=$("trSearch").value.trim(),d=sel.value;
-  const list=D.trainers.filter(t=>(!d||t.department===d)&&(!q||t.name.includes(q)));
+  const list=scopeDept(D.trainers).filter(t=>(!d||deptMatch(t.department,d))&&(!q||t.name.includes(q)));
   $("trRows").innerHTML=list.map(t=>`<tr>
     <td><span class="avatar">${esc((t.name||"؟").trim()[0])}</span><b>${esc(t.name)}</b></td>
     <td>${esc(t.employeeNo)}</td><td>${esc(t.jobTitle)}</td><td>${esc(t.department)}</td>
@@ -417,6 +480,7 @@ function renderTrainerPerformance(list){
   }).join("")||`<tr><td colspan="9" class="empty">لا خطط شهرية مسجلة بعد — اضغط «خطة شهر» بجانب أي مدرب.</td></tr>`;
 }
 function trainerModal(id){
+  if(!guardEdit())return;
   editId=id??null;const t=id?D.trainers.find(x=>x.id===id):{};
   openModal(`<h3>${id?"تعديل مدرب":"تسجيل مدرب قسم"}</h3>
    ${fld("الاسم",inp("f_name",t.name))}
@@ -428,6 +492,7 @@ function trainerModal(id){
    ${modalFoot("حفظ","saveTrainer()")}`);
 }
 function saveTrainer(){
+  if(!guardEdit())return;
   const v={name:$("f_name").value.trim(),employeeNo:$("f_no").value.trim(),department:$("f_dept").value,
     jobTitle:$("f_title").value.trim(),status:$("f_status").value,notes:$("f_notes").value.trim()||null};
   if(!v.name)return alert("أدخل اسم المدرب");
@@ -435,6 +500,7 @@ function saveTrainer(){
   refreshData();closeModal();renderTrainers();
 }
 function planModal(id,monthKey){
+  if(!guardEdit())return;
   const t=D.trainers.find(x=>x.id===id);if(!t)return;
   const h=hijriNow();const key=monthKey||h.key;
   const pl=planFor(id,key)||{};
@@ -451,6 +517,7 @@ function planModal(id,monthKey){
      <button class="btn secondary" onclick="closeModal()">إلغاء</button></div>`);
 }
 function savePlan(id,monthKey,monthLabel){
+  if(!guardEdit())return;
   const vals=[$("f_planNew").value,$("f_planRef").value,$("f_planAct").value].map(v=>Number(v));
   if(vals.some(v=>!Number.isFinite(v)||v<0))return alert("أدخل أعداداً صحيحة غير سالبة");
   if(!Array.isArray(overlay.monthlyPlans))overlay.monthlyPlans=[];
@@ -464,7 +531,7 @@ function savePlan(id,monthKey,monthLabel){
 const courseStatus=s=>({completed:"مكتملة",ongoing:"جارية",planned:"مخططة",cancelled:"ملغاة"}[s]||s||"—");
 function renderCourses(){
   const q=$("coSearch").value.trim();
-  const list=D.courses.filter(c=>!q||c.title.includes(q));
+  const list=scopeDept(D.courses).filter(c=>!q||c.title.includes(q));
   $("coRows").innerHTML=list.map(c=>{
     const n=D.records.filter(r=>r.courseId===c.id).length;
     return `<tr><td><b>${esc(c.title)}</b>${c.notes?`<div class="muted">${esc(c.notes)}</div>`:""}
@@ -481,6 +548,7 @@ function renderCourses(){
     ||`<tr><td colspan="9" class="empty">لا نتائج</td></tr>`;
 }
 function courseModal(id){
+  if(!guardEdit())return;
   editId=id??null;const c=id?D.courses.find(x=>x.id===id):{};
   const linked=new Set(D.courseSkills.filter(x=>x.courseId===id).map(x=>x.skillId));
   const cats={};D.skills.forEach(s=>{(cats[s.category||"أخرى"]=cats[s.category||"أخرى"]||[]).push(s);});
@@ -500,6 +568,7 @@ function courseModal(id){
    ${modalFoot("حفظ الدورة","saveCourse()")}`);
 }
 function saveCourse(){
+  if(!guardEdit())return;
   const v={title:$("f_title").value.trim(),provider:$("f_provider").value.trim(),department:$("f_dept").value,
     departments:[$("f_dept").value],courseType:$("f_type").value,status:$("f_status").value,
     startDate:$("f_date").value||null,hours:parseFloat($("f_hours").value)||0,code:$("f_code").value.trim(),
@@ -517,6 +586,7 @@ function saveCourse(){
   refreshData();closeModal();renderCourses();
 }
 function assignModal(cid){
+  if(!guardEdit())return;
   const c=D.courses.find(x=>x.id===cid);
   const enrolled=new Set(D.records.filter(r=>r.courseId===cid).map(r=>r.employeeId));
   openModal(`<h3>إسناد موظفين — ${esc(c.title)}</h3>
@@ -527,12 +597,13 @@ function assignModal(cid){
 }
 function renderAssign(cid){
   const q=$("asSearch").value.trim();
-  const list=D.staff.filter(e=>!q||e.name.includes(q)||String(e.employeeNo).includes(q)).slice(0,120);
+  const list=scopeDept(D.staff).filter(e=>!q||e.name.includes(q)||String(e.employeeNo).includes(q)).slice(0,120);
   $("asList").innerHTML=list.map(e=>`<label><input type="checkbox" class="asChk" value="${e.id}" ${window._enrolled.has(e.id)?"checked disabled":""}>
     ${esc(e.name)} <span class="muted">— ${esc(e.employeeNo)} — ${esc(e.department)}</span></label>`).join("")
     ||`<div class="empty">لا نتائج</div>`;
 }
 function saveAssign(cid){
+  if(!guardEdit())return;
   const c=D.courses.find(x=>x.id===cid);
   [...document.querySelectorAll(".asChk:checked:not(:disabled)")].forEach(ch=>{
     const e=D.staff.find(x=>x.id===+ch.value);if(!e)return;
@@ -571,6 +642,7 @@ function renderSkills(){
     </tbody></table>`).join("")||`<div class="empty">لا نتائج</div>`;
 }
 function skillModal(id){
+  if(!guardAdmin())return;
   editId=id??null;const s=id?D.skills.find(x=>x.id===id):{};
   const cats=[...new Set(D.skills.map(x=>x.category).filter(Boolean))];
   openModal(`<h3>${id?"تعديل مهارة":"إضافة مهارة"}</h3>
@@ -580,6 +652,7 @@ function skillModal(id){
    ${modalFoot("حفظ","saveSkill()")}`);
 }
 function saveSkill(){
+  if(!guardAdmin())return;
   const v={name:$("f_name").value.trim(),category:$("f_cat").value.trim(),description:$("f_desc").value.trim()};
   if(!v.name)return alert("أدخل اسم المهارة");
   if(editId)ovEdit("skills",editId,v);else ovAdd("skills",{id:newId(),...v});
@@ -589,7 +662,7 @@ function saveSkill(){
 /* ===== سجلات التدريب ===== */
 function renderRecords(){
   const q=$("recSearch").value.trim();
-  const list=D.records.filter(r=>!q||(r.employeeName||"").includes(q)||(r.courseTitle||"").includes(q));
+  const list=scopeDept(D.records).filter(r=>!q||(r.employeeName||"").includes(q)||(r.courseTitle||"").includes(q));
   $("recRows").innerHTML=list.map(r=>`<tr>
     <td><b>${esc(r.employeeName)}</b><div class="muted">${esc(r.employeeNo||"")}</div></td>
     <td>${esc(r.department)}</td><td>${esc(r.courseTitle)}</td><td>${esc(r.courseStartDate||"—")}</td>
@@ -599,10 +672,11 @@ function renderRecords(){
     ||`<tr><td colspan="8" class="empty">لا نتائج</td></tr>`;
 }
 function recordModal(id){
+  if(!guardEdit())return;
   editId=id??null;const r=id?D.records.find(x=>x.id===id):{};
   openModal(`<h3>${id?"تعديل سجل":"تسجيل مشاركة"}</h3>
-   ${fld("الموظف",`<select id="f_emp">${D.staff.map(e=>`<option value="${e.id}" ${e.id===r.employeeId?"selected":""}>${esc(e.name)} — ${esc(e.employeeNo)}</option>`).join("")}</select>`)}
-   ${fld("الدورة",`<select id="f_course">${D.courses.map(c=>`<option value="${c.id}" ${c.id===r.courseId?"selected":""}>${esc(c.title)}</option>`).join("")}</select>`)}
+   ${fld("الموظف",`<select id="f_emp">${scopeDept(D.staff).map(e=>`<option value="${e.id}" ${e.id===r.employeeId?"selected":""}>${esc(e.name)} — ${esc(e.employeeNo)}</option>`).join("")}</select>`)}
+   ${fld("الدورة",`<select id="f_course">${scopeDept(D.courses).map(c=>`<option value="${c.id}" ${c.id===r.courseId?"selected":""}>${esc(c.title)}</option>`).join("")}</select>`)}
    <div class="grid2"><div>${fld("حالة الحضور",`<select id="f_att">
      <option value="present" ${r.attendance==="present"?"selected":""}>حاضر</option>
      <option value="absent" ${r.attendance==="absent"?"selected":""}>غائب</option>
@@ -613,6 +687,7 @@ function recordModal(id){
    ${modalFoot("حفظ","saveRecord()")}`);
 }
 function saveRecord(){
+  if(!guardEdit())return;
   const e=D.staff.find(x=>x.id===+$("f_emp").value),c=D.courses.find(x=>x.id===+$("f_course").value);
   if(!e||!c)return alert("اختر الموظف والدورة");
   const v={employeeId:e.id,employeeNo:e.employeeNo,employeeName:e.name,department:e.department,
@@ -633,11 +708,12 @@ function renderReports(){
     <button class="btn" onclick="exportCSV()">تصدير CSV</button>
     <button class="btn secondary" onclick="window.print()">طباعة</button></div>
     <div id="repTable" style="margin-top:14px"></div></div>`;
-  $("repDept").onchange=renderRepTable;$("repCourse").onchange=renderRepTable;renderRepTable();
+  if(isTrainer()){$("repDept").value=myDept();$("repDept").disabled=true;}
+  $("repDept").onchange=renderRepTable;$("repCourse").onchange=renderRepTable;renderRepTable();applyPerms();
 }
 function repList(){
   const d=$("repDept").value,c=$("repCourse").value;
-  return D.records.filter(r=>(!d||r.department===d)&&(!c||r.courseId===+c));
+  return scopeDept(D.records).filter(r=>(!d||deptMatch(r.department,d))&&(!c||r.courseId===+c));
 }
 function renderRepTable(){
   const list=repList(),present=list.filter(r=>r.attendance==="present").length;
@@ -658,35 +734,220 @@ function exportCSV(){
 }
 
 /* ===== المستخدمون والصلاحيات ===== */
+function accStatusBadge(a){
+  const st=a.status||"مفعّل";
+  return `<span class="badge ${st==="مفعّل"?"green":st==="ملغي"?"grey":"amber"}">${esc(st)}</span>`;
+}
 function renderUsers(){
-  const accounts=overlay.accounts||[];
-  $("usersBody").innerHTML=`<div class="card">
-   <p class="muted">الدخول بالرقم الوظيفي وكلمة السر. الحساب الحالي مسجل برقم <b>${esc(window._empNo||"")}</b> بصلاحية مدير نظام.</p>
-   <div class="row"><button class="btn" onclick="accountModal()">+ إنشاء حساب</button></div>
-   <table style="margin-top:14px"><thead><tr><th>الرقم الوظيفي</th><th>الاسم</th><th>الدور</th><th>القسم</th></tr></thead><tbody>
-   <tr><td>${esc(window._empNo||"—")}</td><td>الحساب الحالي</td><td><span class="badge teal">مدير نظام</span></td><td>الكل</td></tr>
-   ${accounts.map(a=>`<tr><td>${esc(a.no)}</td><td>${esc(a.name)}</td>
-     <td><span class="badge teal">${esc(a.role)}</span></td><td>${esc(a.dept||"—")}</td></tr>`).join("")}
-   </tbody></table></div>`;
+  if(!isAdmin()){$("usersBody").innerHTML=`<div class="card empty">قسم المستخدمين والصلاحيات لمدير التدريب فقط.</div>`;return;}
+  const accounts=allAccounts();
+  const grants=overlay.emailGrants||[];
+  const reqs=(overlay.resetRequests||[]).filter(r=>r.status!=="done");
+  const admins=accounts.filter(a=>a.role==="مدير تدريب").length;
+  $("usersBody").innerHTML=`
+  <div class="card">
+   <p class="muted">الدخول بالرقم الوظيفي وكلمة المرور، وكلمة المرور تُسلَّم يدوياً ولا يرسلها النظام.
+   الحساب الحالي: <b>${esc(window._empNo||"")}</b> — ${esc(myRole())}. مديرو التدريب: <b>${admins}</b></p>
+   <div class="row"><button class="btn" onclick="accountModal()">+ إنشاء حساب دخول</button>
+   <button class="btn secondary" onclick="grantModal()">+ إضافة منح بريد</button></div>
+   <h3 style="color:var(--purple)">حسابات الدخول</h3>
+   <div style="overflow-x:auto"><table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>حالة الدخول</th>
+   <th>الدور</th><th>إشعار كلمة المرور</th><th>الإدارة</th><th></th></tr></thead><tbody>
+   ${accounts.map(a=>`<tr>
+     <td><span class="avatar">${esc((a.name||"؟").trim()[0])}</span><b>${esc(a.name||"—")}</b>
+       ${a.email?`<div class="muted">${esc(a.email)}</div>`:""}</td>
+     <td>${esc(a.no||"—")}</td><td>${accStatusBadge(a)}</td>
+     <td><span class="badge teal">${esc(a.role)}</span></td>
+     <td>${esc(a.notice||"بانتظار الإشعار")}</td><td>${esc(a.dept||"الكل")}</td>
+     <td style="white-space:nowrap">
+       ${a.no?`<button class="btn secondary small" onclick="accountEditModal('${esc(a.no)}')">تعديل الصلاحية</button>
+       <button class="btn secondary small" onclick="resetPassModal('${esc(a.no)}')">إعادة تعيين</button>`:""}
+       ${a.role==="مدير تدريب"&&String(a.no)!==String(window._empNo)?`<button class="btn danger small" onclick="revokeAdmin('${esc(a.no)}')">إلغاء المدير</button>`:""}
+     </td></tr>`).join("")}
+   </tbody></table></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0;color:var(--purple)">طلبات استعادة كلمة المرور</h3>
+   ${reqs.length?`<table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>تاريخ الطلب</th><th></th></tr></thead><tbody>
+     ${reqs.map(r=>`<tr><td><b>${esc(r.name||"—")}</b></td><td>${esc(r.no)}</td>
+       <td>${esc((r.requestedAt||"").slice(0,10))}</td>
+       <td style="white-space:nowrap"><button class="btn secondary small" onclick="resetPassModal('${esc(r.no)}')">إعادة تعيين</button>
+       <button class="btn secondary small" onclick="resolveReset(${r.id})">تمت المعالجة</button></td></tr>`).join("")}
+     </tbody></table>`:`<div class="empty">لا طلبات معلّقة</div>`}
+  </div>
+  <div class="card"><h3 style="margin-top:0;color:var(--purple)">منح البريد الإلكتروني عبر HR</h3>
+   ${grants.length?`<table><thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>البريد الإلكتروني</th><th>ملاحظة</th><th></th></tr></thead><tbody>
+     ${grants.map(g=>`<tr><td><b>${esc(g.name||"—")}</b></td><td>${esc(g.no||"—")}</td>
+       <td>${esc(g.email)}</td><td>${esc(g.note||"")}</td>
+       <td><button class="btn danger small" onclick="delGrant(${g.id})">حذف</button></td></tr>`).join("")}
+     </tbody></table>`:`<div class="empty">لا منح بريد مسجلة بعد</div>`}
+  </div>`;
+  applyPerms();
+}
+function empOptions(selId){
+  return D.staff.map(e=>`<option value="${e.id}" ${e.id===selId?"selected":""}>${esc(e.name)} — ${esc(e.employeeNo)} — ${esc(e.department)}</option>`).join("");
 }
 function accountModal(){
-  openModal(`<h3>إنشاء حساب</h3>
-   ${fld("الاسم",inp("f_name"))}
-   <div class="grid2"><div>${fld("الرقم الوظيفي",inp("f_no"))}</div>
-   <div>${fld("كلمة السر (6 خانات فأكثر)",`<input id="f_pass" type="password">`)}</div></div>
-   <div class="grid2"><div>${fld("الدور",`<select id="f_role"><option>مدير تدريب</option><option>مدرب قسم</option><option>مدير نظام</option></select>`)}</div>
-   <div>${fld("القسم",`<select id="f_dept"><option value="">الكل</option>${depts().map(d=>`<option>${esc(d)}</option>`).join("")}</select>`)}</div></div>
+  if(!guardAdmin())return;
+  openModal(`<h3>إنشاء حساب دخول</h3>
+   <p class="muted">الرقم الوظيفي هو معرّف الدخول، وكلمة المرور المؤقتة تُسلَّم يدوياً.</p>
+   ${fld("الموظف *",`<select id="f_emp" onchange="accEmpChanged()">${empOptions()}</select>`)}
+   <div class="grid2"><div>${fld("الرقم الوظيفي",`<input id="f_no" readonly>`)}</div>
+   <div>${fld("كلمة المرور المؤقتة * (6 أحرف على الأقل)",`<input id="f_pass" type="password" placeholder="6 أحرف على الأقل">`)}</div></div>
+   <div class="grid2"><div>${fld("الدور *",`<select id="f_role" onchange="accRoleChanged()">
+     <option>مدير تدريب</option><option>مدرب قسم</option><option>مشاهد</option></select>`)}</div>
+   <div>${fld("القسم (لمدرب القسم)",`<select id="f_dept">${depts().map(d=>`<option>${esc(d)}</option>`).join("")}</select>`)}</div></div>
+   ${fld("البريد الإلكتروني (اختياري)",inp("f_email","","name@sadaa.example"))}
    ${modalFoot("إنشاء الحساب","saveAccount()")}`);
+  accEmpChanged();accRoleChanged();
+}
+function accEmpChanged(){
+  const e=D.staff.find(x=>x.id===+$("f_emp").value);if(!e)return;
+  $("f_no").value=e.employeeNo||"";
+  if($("f_dept"))$("f_dept").value=e.department||$("f_dept").value;
+  if($("f_email")&&!$("f_email").value)$("f_email").value=e.email||"";
+}
+function accRoleChanged(){
+  const trainer=$("f_role").value==="مدرب قسم";
+  $("f_dept").disabled=!trainer;
 }
 async function saveAccount(){
-  const no=$("f_no").value.trim(),pass=$("f_pass").value,name=$("f_name").value.trim();
-  if(!no||pass.length<6)return alert("أدخل الرقم الوظيفي وكلمة سر من 6 خانات فأكثر");
-  if(sb){const{error}=await sb.auth.signUp({email:no+"@trainingpath.me",password:pass});
-    if(error)return alert(error.message);}
+  if(!guardAdmin())return;
+  const e=D.staff.find(x=>x.id===+$("f_emp").value);
+  const no=String(e?e.employeeNo:$("f_no").value).trim(),pass=$("f_pass").value;
+  const role=$("f_role").value;
+  const dept=role==="مدرب قسم"?$("f_dept").value:"الكل";
+  if(!e||!no)return alert("اختر الموظف");
+  if(pass.length<6)return alert("كلمة المرور المؤقتة 6 أحرف على الأقل");
+  if(allAccounts().some(a=>String(a.no)===no&&(overlay.accounts||[]).some(x=>String(x.no)===no)))
+    return alert("يوجد حساب دخول مسجل بهذا الرقم الوظيفي");
+  if(sb){
+    /* عميل ثانوي حتى لا تتبدل جلسة الأدمن الحالية */
+    const tmp=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY,
+      {auth:{persistSession:false,autoRefreshToken:false,storageKey:"sadaa-signup-tmp"}});
+    const{error}=await tmp.auth.signUp({email:no+"@trainingpath.me",password:pass});
+    if(error)return alert(error.message);
+    await tmp.auth.signOut().catch(()=>{});
+  }
   overlay.accounts=overlay.accounts||[];
-  overlay.accounts.push({no,name,role:$("f_role").value,dept:$("f_dept").value});saveOverlay();
-  closeModal();renderUsers();alert("أُنشئ الحساب برقم "+no);
+  overlay.accounts=overlay.accounts.filter(a=>String(a.no)!==no);
+  overlay.accounts.push({no,name:e.name,email:$("f_email").value.trim(),role,dept,
+    status:"مفعّل",notice:"بانتظار الإشعار",createdAt:new Date().toISOString()});
+  overlay.revokedAdmins=(overlay.revokedAdmins||[]).filter(x=>String(x)!==no);
+  saveOverlay();closeModal();renderUsers();
+  alert("أُنشئ حساب الدخول برقم "+no+" بدور "+role+" — سلّم كلمة المرور يدوياً");
 }
+function accountEditModal(no){
+  if(!guardAdmin())return;
+  const a=allAccounts().find(x=>String(x.no)===String(no));if(!a)return;
+  openModal(`<h3>تعديل الصلاحية — ${esc(a.name||"")}</h3>
+   <p class="muted">الرقم الوظيفي: ${esc(a.no)}</p>
+   <div class="grid2"><div>${fld("الدور *",`<select id="f_role" onchange="accRoleChanged()">
+     ${ROLES_ACC.map(r=>`<option ${r===a.role?"selected":""}>${r}</option>`).join("")}</select>`)}</div>
+   <div>${fld("القسم (لمدرب القسم)",`<select id="f_dept">${depts().map(d=>`<option ${d===a.dept?"selected":""}>${esc(d)}</option>`).join("")}</select>`)}</div></div>
+   <div class="grid2"><div>${fld("حالة الدخول",`<select id="f_status">
+     ${["مفعّل","بانتظار أول دخول","ملغي"].map(st=>`<option ${st===a.status?"selected":""}>${st}</option>`).join("")}</select>`)}</div>
+   <div>${fld("إشعار كلمة المرور",`<select id="f_notice">
+     ${["تم الإشعار","بانتظار الإشعار"].map(n=>`<option ${n===a.notice?"selected":""}>${n}</option>`).join("")}</select>`)}</div></div>
+   ${fld("البريد الإلكتروني (اختياري)",inp("f_email",a.email||""))}
+   ${modalFoot("حفظ التغييرات",`saveAccountEdit('${esc(a.no)}')`)}`);
+  accRoleChanged();
+}
+function saveAccountEdit(no){
+  if(!guardAdmin())return;
+  const a=allAccounts().find(x=>String(x.no)===String(no));if(!a)return;
+  const role=$("f_role").value;
+  if(a.role==="مدير تدريب"&&role!=="مدير تدريب"&&
+     allAccounts().filter(x=>x.role==="مدير تدريب").length<=1)
+    return alert("لا يمكن إلغاء آخر مدير تدريب");
+  overlay.accounts=overlay.accounts||[];
+  overlay.accounts=overlay.accounts.filter(x=>String(x.no)!==String(no));
+  overlay.accounts.push({...a,no:String(no),role,dept:role==="مدرب قسم"?$("f_dept").value:"الكل",
+    status:$("f_status").value,notice:$("f_notice").value,email:$("f_email").value.trim()});
+  overlay.revokedAdmins=(overlay.revokedAdmins||[]).filter(x=>String(x)!==String(no));
+  saveOverlay();closeModal();renderUsers();applyPerms();
+}
+function revokeAdmin(no){
+  if(!guardAdmin())return;
+  if(String(no)===String(window._empNo))return alert("لا يمكنك إلغاء صلاحيتك أنت");
+  if(allAccounts().filter(a=>a.role==="مدير تدريب").length<=1)
+    return alert("لا يمكن إلغاء آخر مدير تدريب");
+  const a=allAccounts().find(x=>String(x.no)===String(no));
+  if(!confirm("إلغاء صلاحية مدير التدريب عن "+(a?a.name:no)+" وتحويله إلى مشاهد؟"))return;
+  overlay.accounts=overlay.accounts||[];
+  const ex=overlay.accounts.find(x=>String(x.no)===String(no));
+  if(ex){ex.role="مشاهد";ex.dept="الكل";}
+  else{overlay.revokedAdmins=overlay.revokedAdmins||[];overlay.revokedAdmins.push(String(no));}
+  saveOverlay();renderUsers();applyPerms();
+}
+function resetPassModal(no){
+  if(!guardAdmin())return;
+  const a=allAccounts().find(x=>String(x.no)===String(no));
+  openModal(`<h3>إعادة تعيين كلمة المرور</h3>
+   <p class="muted">${esc(a?a.name:"")} — الرقم الوظيفي ${esc(no)}</p>
+   ${fld("كلمة المرور الجديدة * (6 أحرف على الأقل)",`<input id="f_pass" type="password" placeholder="6 أحرف على الأقل">`)}
+   ${modalFoot("إعادة التعيين",`saveResetPass('${esc(no)}')`)}`);
+}
+async function saveResetPass(no){
+  if(!guardAdmin())return;
+  const pass=$("f_pass").value;
+  if(pass.length<6)return alert("كلمة المرور الجديدة 6 أحرف على الأقل");
+  if(String(no)===String(window._empNo)&&sb){
+    const{error}=await sb.auth.updateUser({password:pass});
+    if(error)return alert(error.message);
+    closeModal();alert("تم تغيير كلمة مرور حسابك");return;
+  }
+  /* لا يمكن تغيير كلمة مرور مستخدم آخر من المتصفح دون مفتاح خدمة؛
+     تُسجَّل إعادة التعيين ويُعلَّم الحساب بانتظار الإشعار لتسليمها يدوياً */
+  overlay.accounts=overlay.accounts||[];
+  let ex=overlay.accounts.find(x=>String(x.no)===String(no));
+  if(!ex){const a=allAccounts().find(x=>String(x.no)===String(no));ex={...a,no:String(no)};overlay.accounts.push(ex);}
+  ex.notice="بانتظار الإشعار";ex.mustChangePassword=true;
+  (overlay.resetRequests||[]).forEach(r=>{if(String(r.no)===String(no))r.status="done";});
+  saveOverlay();closeModal();renderUsers();
+  alert("سُجّلت إعادة التعيين لحساب "+no+" وعُلّم بانتظار الإشعار. تغيير كلمة مرور مستخدم آخر فعلياً يتطلب مفتاح خدمة Supabase أو دخول المستخدم نفسه، فسلّمها يدوياً ليغيّرها عند أول دخول.");
+}
+function resolveReset(id){
+  if(!guardAdmin())return;
+  (overlay.resetRequests||[]).forEach(r=>{if(r.id===id)r.status="done";});
+  saveOverlay();renderUsers();
+}
+function grantModal(){
+  if(!guardAdmin())return;
+  openModal(`<h3>إضافة منح بريد إلكتروني عبر HR</h3>
+   ${fld("الموظف *",`<select id="f_emp">${empOptions()}</select>`)}
+   ${fld("البريد الإلكتروني *",inp("f_email","","name@sadaa.example"))}
+   ${fld("ملاحظة (اختيارية)",`<textarea id="f_note" rows="2"></textarea>`)}
+   ${modalFoot("حفظ المنح","saveGrant()")}`);
+}
+function saveGrant(){
+  if(!guardAdmin())return;
+  const e=D.staff.find(x=>x.id===+$("f_emp").value);
+  const email=$("f_email").value.trim();
+  if(!e)return alert("اختر الموظف");
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return alert("أدخل بريداً إلكترونياً صحيحاً");
+  overlay.emailGrants=overlay.emailGrants||[];
+  overlay.emailGrants.push({id:newId(),no:String(e.employeeNo||""),name:e.name,email,
+    note:$("f_note").value.trim(),createdAt:new Date().toISOString()});
+  saveOverlay();closeModal();renderUsers();
+}
+function delGrant(id){
+  if(!guardAdmin())return;
+  if(!confirm("حذف منح البريد؟"))return;
+  overlay.emailGrants=(overlay.emailGrants||[]).filter(g=>g.id!==id);
+  saveOverlay();renderUsers();
+}
+function requestReset(){
+  const no=$("empNo").value.trim();
+  if(!no)return alert("أدخل رقمك الوظيفي أولاً ثم اضغط طلب استعادة كلمة المرور");
+  overlay.resetRequests=overlay.resetRequests||[];
+  if(!overlay.resetRequests.some(r=>String(r.no)===no&&r.status!=="done")){
+    const e=(D.staff||[]).find(x=>String(x.employeeNo)===no);
+    overlay.resetRequests.push({id:newId(),no,name:e?e.name:"",requestedAt:new Date().toISOString(),status:"pending"});
+    saveOverlay();
+  }
+  alert("سُجّل طلب استعادة كلمة المرور للرقم "+no+" وسيعالجه مدير التدريب");
+}
+
 
 /* ===== مهام التشغيل — Supabase ===== */
 const STATUS={not_started:"لم يبدأ",in_training:"قيد التدريب",mastered:"متقن"};
@@ -744,8 +1005,8 @@ function renderTaskRows(){
     if(f!=="all"&&p.status!==f)return"";if(q&&!task.includes(q))return"";
     const opts=Object.entries(STATUS).map(([v,l])=>`<option value="${v}" ${v===p.status?"selected":""}>${l}</option>`).join("");
     return`<tr><td>${i+1}</td><td>${esc(task)}</td>
-    <td><select class="st-${p.status}" onchange="setStatus(${i},this.value)">${opts}</select></td>
-    <td><input type="date" value="${p.masteredDate||""}" onchange="setDate(${i},this.value)"></td></tr>`;}).join("");
+    <td><select class="st-${p.status}" ${isViewer()?"disabled":""} onchange="setStatus(${i},this.value)">${opts}</select></td>
+    <td><input type="date" ${isViewer()?"disabled":""} value="${p.masteredDate||""}" onchange="setDate(${i},this.value)"></td></tr>`;}).join("");
 }
 function selectEmp(id){selectedId=id;renderTasksPage();}
 async function upsertProgress(e,entry){
@@ -755,6 +1016,7 @@ async function upsertProgress(e,entry){
   else persistLocal();
 }
 async function setStatus(i,status){
+  if(!guardEdit())return;
   const e=currentEmp();let entry=e.progress.find(p=>p.taskIndex===i);
   if(!entry){entry={taskIndex:i,status,masteredDate:null};e.progress.push(entry);}
   entry.status=status;
@@ -762,6 +1024,7 @@ async function setStatus(i,status){
   await upsertProgress(e,entry);renderTasksPage();
 }
 async function setDate(i,date){
+  if(!guardEdit())return;
   const e=currentEmp();let entry=e.progress.find(p=>p.taskIndex===i);
   if(!entry){entry={taskIndex:i,status:"not_started",masteredDate:date||null};e.progress.push(entry);}
   entry.masteredDate=date||null;await upsertProgress(e,entry);
@@ -770,6 +1033,7 @@ let tasksBound=false,notesTimer;
 function bindTasks(){
   if(tasksBound)return;tasksBound=true;
   $("addBtn").onclick=async()=>{
+    if(!guardEdit())return;
     const name=$("newName").value.trim(),role=$("newRole").value;
     if(!name)return alert("أدخل اسم الموظف");
     if(sb){const{data,error}=await sb.from("employees").insert({name,role}).select().single();
@@ -779,6 +1043,7 @@ function bindTasks(){
       employees.push(e);selectedId=e.id;persistLocal();}
     $("newName").value="";renderTasksPage();};
   $("delBtn").onclick=async()=>{
+    if(!guardEdit())return;
     const e=currentEmp();if(!e)return;
     if(!confirm("حذف الموظف "+e.name+" وكل تقدمه؟"))return;
     if(sb){const{error}=await sb.from("employees").delete().eq("id",e.id);
@@ -786,7 +1051,7 @@ function bindTasks(){
     employees=employees.filter(x=>x.id!==e.id);
     selectedId=employees.length?employees[0].id:null;persistLocal();renderTasksPage();};
   $("notes").addEventListener("input",()=>{
-    const e=currentEmp();if(!e)return;e.notes=$("notes").value;clearTimeout(notesTimer);
+    if(isViewer())return;const e=currentEmp();if(!e)return;e.notes=$("notes").value;clearTimeout(notesTimer);
     notesTimer=setTimeout(async()=>{
       if(sb)await sb.from("employees").update({notes:e.notes}).eq("id",e.id);else persistLocal();},600);});
   $("search").addEventListener("input",renderTaskRows);
@@ -801,7 +1066,7 @@ async function init(){
   [BASE.staff,BASE.courses,BASE.skills,BASE.records,BASE.trainers,BASE.courseSkills]=await Promise.all(
     ["data/employees.json","data/courses.json","data/skills.json","data/enrollments.json",
      "data/trainers.json","data/courseSkills.json"].map(loadJSON));
-  BASE.courseSkills.forEach((x,i)=>{if(x.id==null)x.id="cs"+i;});refreshData();buildNav();buildPages();showPage("dash");
+  BASE.courseSkills.forEach((x,i)=>{if(x.id==null)x.id="cs"+i;});refreshData();buildNav();buildPages();showPage("dash");applyPerms();
   await loadTasks();
 }
 async function authAction(signup){
