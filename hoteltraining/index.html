@@ -114,7 +114,7 @@ section.page.active{display:block}
 <main>
   <div class="topbar no-print">
     <div class="crumbs">سدى الضيافة / <b id="crumb">لوحة المعلومات</b></div>
-    <div class="saved">● بيانات محفوظة</div>
+    <div class="saved" id="savedInd">● بيانات محفوظة</div>
   </div>
   <div id="pages"></div>
 </main>
@@ -130,22 +130,208 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 let sb=null;const cfg=window.APP_CONFIG||{};
 if(cfg.SUPABASE_URL&&cfg.SUPABASE_ANON_KEY&&window.supabase)sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
 
-/* طبقة تعديلات محلية فوق JSON */
+/* ===== ربط Supabase: المصدر الأساسي للبيانات =====
+   الجداول sadaa_* (انظر supabase-schema.sql). JSON وlocalStorage احتياط
+   فقط عند فشل الاتصال أو قبل تنفيذ SQL وزرع البيانات أول مرة. */
+const SB_TABLES={staff:"sadaa_employees",courses:"sadaa_courses",skills:"sadaa_skills",
+  records:"sadaa_records",trainers:"sadaa_trainers",courseSkills:"sadaa_course_skills"};
+let sbReady=false;   /* true بعد تحميل/زرع جداول Supabase بنجاح */
+let sbLoading=false; /* منع المزامنة أثناء التحميل والزرع */
+function setSaved(state){
+  const el=$("savedInd");if(!el)return;
+  const map={cloud:["● بيانات محفوظة في Supabase",""],
+    sync:["● جارٍ الحفظ في Supabase…","#b45309"],
+    local:["● وضع محلي — البيانات في هذا المتصفح فقط","#b45309"],
+    wait:["● بانتظار تهيئة قاعدة البيانات من مدير التدريب","#b45309"],
+    error:["● تعذّر الحفظ في Supabase — محفوظ محلياً","#b91c1c"]};
+  const m=map[state]||map.local;el.textContent=m[0];el.style.color=m[1];
+}
+async function fetchAll(table){
+  const out=[];let from=0;
+  while(true){
+    const{data,error}=await sb.from(table).select("id,data").range(from,from+999);
+    if(error)throw error;
+    out.push(...(data||[]));
+    if(!data||data.length<1000)break;
+    from+=1000;
+  }
+  return out;
+}
+async function upsertRows(table,rows){
+  for(let i=0;i<rows.length;i+=200){
+    const chunk=rows.slice(i,i+200).map(r=>({id:String(r.id),data:r.data,updated_at:new Date().toISOString()}));
+    const{error}=await sb.from(table).upsert(chunk);
+    if(error)throw error;
+  }
+}
+async function deleteMissing(table,keepIds){
+  const rows=await fetchAll(table);
+  const keep=new Set(keepIds.map(String));
+  const extra=rows.map(r=>r.id).filter(id=>!keep.has(String(id)));
+  for(let i=0;i<extra.length;i+=200){
+    const{error}=await sb.from(table).delete().in("id",extra.slice(i,i+200));
+    if(error)throw error;
+  }
+}
+async function sbUpsertItem(key,item){
+  if(!sb||!sbReady||sbLoading||!item)return;
+  setSaved("sync");
+  const{error}=await sb.from(SB_TABLES[key])
+    .upsert({id:String(item.id),data:item,updated_at:new Date().toISOString()});
+  if(error){console.error(error);setSaved("error");
+    alert("تعذّر الحفظ في Supabase: "+error.message+"\nحُفظ التعديل محلياً في هذا المتصفح وسيُرحَّل عند عودة الاتصال.");}
+  else setSaved("cloud");
+}
+async function sbDeleteItem(key,id){
+  if(!sb||!sbReady||sbLoading)return;
+  setSaved("sync");
+  const{error}=await sb.from(SB_TABLES[key]).delete().eq("id",String(id));
+  if(error){console.error(error);setSaved("error");
+    alert("تعذّر الحذف من Supabase: "+error.message+"\nحُذف محلياً وسيُرحَّل عند عودة الاتصال.");}
+  else setSaved("cloud");
+}
+/* صفوف الحسابات والأدوار ومنح البريد وطلبات الاستعادة في sadaa_accounts */
+function accountRows(){
+  const rows=[{id:"__seeded__",data:{kind:"meta",seededAt:window._seededAt||new Date().toISOString()}}];
+  allAccounts().forEach(a=>rows.push({id:"acc:"+(a.no||a.email),data:{kind:"account",...a}}));
+  (overlay.emailGrants||[]).forEach(g=>rows.push({id:"grant:"+g.id,data:{kind:"emailGrant",...g}}));
+  (overlay.resetRequests||[]).forEach(r=>rows.push({id:"reset:"+r.id,data:{kind:"resetRequest",...r}}));
+  (overlay.revokedAdmins||[]).forEach(no=>rows.push({id:"revoked:"+no,data:{kind:"revokedAdmin",no:String(no)}}));
+  return rows;
+}
+const planRow=p=>({id:p.trainerId+"-"+p.monthKey,data:{...p}});
+let metaTimer=null;
+function scheduleMetaSync(){
+  if(!sb||!sbReady||sbLoading)return;
+  clearTimeout(metaTimer);metaTimer=setTimeout(syncMeta,700);
+}
+async function syncMeta(){
+  if(!sb||!sbReady||sbLoading)return;
+  setSaved("sync");
+  try{
+    const rows=accountRows();
+    await upsertRows("sadaa_accounts",rows);
+    await deleteMissing("sadaa_accounts",rows.map(r=>r.id));
+    const plans=(overlay.monthlyPlans||[]).map(planRow);
+    if(plans.length)await upsertRows("sadaa_monthly_plans",plans);
+    await deleteMissing("sadaa_monthly_plans",plans.map(r=>r.id));
+    setSaved("cloud");
+  }catch(e){console.error(e);setSaved("error");}
+}
+function saveSnapshot(){
+  try{localStorage.setItem("sadaa-snapshot-v1",JSON.stringify(BASE));}catch(e){}
+}
+
+/* طبقة تعديلات محلية فوق JSON — احتياط عند انقطاع الاتصال،
+   وتُرحَّل تعديلاتها إلى Supabase عند عودة الاتصال */
 const LS="sadaa-overlay-v1";
 let overlay=JSON.parse(localStorage.getItem(LS)||"{}");
-function saveOverlay(){localStorage.setItem(LS,JSON.stringify(overlay));}
+function saveOverlay(skipMeta){
+  localStorage.setItem(LS,JSON.stringify(overlay));
+  if(!skipMeta)scheduleMetaSync();
+}
 function applyOverlay(key,base){
   const o=overlay[key]||{added:[],edited:{},deleted:[]};
   let list=base.filter(x=>!o.deleted.includes(x.id)).map(x=>o.edited[x.id]?{...x,...o.edited[x.id]}:x);
   return list.concat(o.added.filter(x=>!o.deleted.includes(x.id)));
 }
-function ovAdd(key,item){overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};overlay[key].added.push(item);saveOverlay();}
+function ovAdd(key,item){
+  overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};
+  overlay[key].added.push(item);saveOverlay(true);sbUpsertItem(key,item);
+}
 function ovEdit(key,id,patch,base){
   overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};
   const a=overlay[key].added.find(x=>x.id===id);
   if(a)Object.assign(a,patch);else overlay[key].edited[id]={...(overlay[key].edited[id]||{}),...patch};
-  saveOverlay();}
-function ovDel(key,id){overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};overlay[key].deleted.push(id);saveOverlay();}
+  saveOverlay(true);
+  const eff=applyOverlay(key,BASE[key]||[]).find(x=>String(x.id)===String(id));
+  if(eff)sbUpsertItem(key,eff);
+}
+function ovDel(key,id){
+  overlay[key]=overlay[key]||{added:[],edited:{},deleted:[]};
+  overlay[key].deleted.push(id);saveOverlay(true);sbDeleteItem(key,id);
+}
+
+/* زرع البيانات الحالية في Supabase مرة واحدة (بيد مدير تدريب) */
+async function seedSupabase(){
+  sbLoading=true;
+  try{
+    refreshData();
+    for(const key of Object.keys(SB_TABLES))
+      await upsertRows(SB_TABLES[key],D[key].map(item=>({id:item.id,data:item})));
+    const plans=(overlay.monthlyPlans||[]).map(planRow);
+    if(plans.length)await upsertRows("sadaa_monthly_plans",plans);
+    window._seededAt=new Date().toISOString();
+    await upsertRows("sadaa_accounts",accountRows()); /* علامة الزرع أخيراً */
+    for(const key of Object.keys(SB_TABLES)){
+      BASE[key]=JSON.parse(JSON.stringify(D[key]));delete overlay[key];
+    }
+    saveSnapshot();saveOverlay(true);refreshData();
+  }finally{sbLoading=false;}
+}
+/* تحميل البيانات من Supabase بعد تسجيل الدخول */
+async function loadFromSupabase(){
+  if(!sb){setSaved("local");return;}
+  setSaved("sync");
+  try{
+    const accRows=await fetchAll("sadaa_accounts");
+    const meta=accRows.find(r=>r.id==="__seeded__");
+    if(!meta){
+      if(!isAdmin()){setSaved("wait");return;}
+      await seedSupabase();
+      sbReady=true;setSaved("cloud");showPage(curPage);applyPerms();
+      return;
+    }
+    window._seededAt=meta.data&&meta.data.seededAt;
+    let needMetaSync=false;
+    sbLoading=true;
+    try{
+      for(const key of Object.keys(SB_TABLES)){
+        const rows=await fetchAll(SB_TABLES[key]);
+        BASE[key]=rows.map(r=>r.data);
+        /* ترحيل أي تعديلات محلية لم تصل Supabase (انقطاع سابق) */
+        const o=overlay[key];
+        if(o&&((o.added||[]).length||Object.keys(o.edited||{}).length||(o.deleted||[]).length)){
+          const eff=applyOverlay(key,BASE[key]);
+          const changedIds=new Set([...(o.added||[]).map(x=>x.id),...Object.keys(o.edited||{})].map(String));
+          const changed=eff.filter(x=>changedIds.has(String(x.id)));
+          if(changed.length)await upsertRows(SB_TABLES[key],changed.map(item=>({id:item.id,data:item})));
+          for(const delId of (o.deleted||[])){
+            const{error}=await sb.from(SB_TABLES[key]).delete().eq("id",String(delId));
+            if(error)throw error;
+          }
+          BASE[key]=eff;
+        }
+        delete overlay[key];
+      }
+      const strip=r=>{const{kind,...rest}=r.data||{};return rest;};
+      overlay.accounts=accRows.filter(r=>r.data&&r.data.kind==="account").map(strip);
+      overlay.emailGrants=accRows.filter(r=>r.data&&r.data.kind==="emailGrant").map(strip);
+      const dbReqs=accRows.filter(r=>r.data&&r.data.kind==="resetRequest").map(strip);
+      const dbReqIds=new Set(dbReqs.map(r=>String(r.id)));
+      const localReqs=(overlay.resetRequests||[]).filter(r=>!dbReqIds.has(String(r.id)));
+      overlay.resetRequests=dbReqs.concat(localReqs);
+      overlay.revokedAdmins=accRows.filter(r=>r.data&&r.data.kind==="revokedAdmin").map(r=>r.data.no);
+      const planRows=await fetchAll("sadaa_monthly_plans");
+      const dbPlans=planRows.map(r=>r.data);
+      const planKey=p=>p.trainerId+"-"+p.monthKey;
+      const merged=new Map(dbPlans.map(p=>[planKey(p),p]));
+      let plansDirty=localReqs.length>0;
+      (overlay.monthlyPlans||[]).forEach(p=>{
+        const cur=merged.get(planKey(p));
+        if(!cur||String(p.updatedAt||"")>String(cur.updatedAt||"")){merged.set(planKey(p),p);plansDirty=true;}
+      });
+      overlay.monthlyPlans=[...merged.values()];
+      saveSnapshot();saveOverlay(true);refreshData();
+      sbReady=true;setSaved("cloud");showPage(curPage);applyPerms();
+      needMetaSync=plansDirty;
+    }finally{sbLoading=false;}
+    if(needMetaSync)scheduleMetaSync();
+  }catch(e){
+    console.error("Supabase load failed",e);
+    sbReady=false;setSaved("local");
+  }
+}
 
 /* ===== الصلاحيات ===== */
 const ROLES_ACC=["مدير تدريب","مدرب قسم","مشاهد"];
@@ -506,7 +692,7 @@ function planModal(id,monthKey){
   const pl=planFor(id,key)||{};
   const label=pl.monthLabel||h.label;
   openModal(`<h3>خطة المدرب الشهرية — ${esc(label)}</h3>
-   <p class="muted">${esc(t.name)} — القسم: ${esc(t.department)} — تُحفظ الخطة في هذا المتصفح.</p>
+   <p class="muted">${esc(t.name)} — القسم: ${esc(t.department)} — تُحفظ الخطة في قاعدة البيانات.</p>
    ${fld("عدد الموظفين الجدد المخطط لتهيئتهم",`<input id="f_planNew" type="number" min="0" step="1" value="${+pl.newStaff||0}">`)}
    ${fld("عدد الموظفين المخطط لتدريبهم تنشيطياً",`<input id="f_planRef" type="number" min="0" step="1" value="${+pl.refresher||0}">`)}
    ${fld("عدد أنشطة التدريب المخططة",`<input id="f_planAct" type="number" min="0" step="1" value="${+pl.activities||0}">`)}
@@ -1066,7 +1252,15 @@ async function init(){
   [BASE.staff,BASE.courses,BASE.skills,BASE.records,BASE.trainers,BASE.courseSkills]=await Promise.all(
     ["data/employees.json","data/courses.json","data/skills.json","data/enrollments.json",
      "data/trainers.json","data/courseSkills.json"].map(loadJSON));
-  BASE.courseSkills.forEach((x,i)=>{if(x.id==null)x.id="cs"+i;});refreshData();buildNav();buildPages();showPage("dash");applyPerms();
+  BASE.courseSkills.forEach((x,i)=>{if(x.id==null)x.id="cs"+i;});
+  /* آخر نسخة محفوظة من Supabase كاحتياط عند فشل الاتصال */
+  try{
+    const snap=JSON.parse(localStorage.getItem("sadaa-snapshot-v1")||"null");
+    if(snap)for(const key of Object.keys(SB_TABLES))
+      if(Array.isArray(snap[key]))BASE[key]=snap[key];
+  }catch(e){}
+  refreshData();buildNav();buildPages();showPage("dash");applyPerms();
+  await loadFromSupabase();
   await loadTasks();
 }
 async function authAction(signup){
