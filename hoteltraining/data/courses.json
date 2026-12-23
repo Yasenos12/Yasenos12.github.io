@@ -1,0 +1,79 @@
+[
+ {
+  "id": 1,
+  "title": "السلامة ومكافحة الحرائق",
+  "provider": "قسم التدريب",
+  "courseType": "internal",
+  "startDate": "2026-12-01",
+  "endDate": "2026-12-01",
+  "hours": 1,
+  "location": "قاعة التدريب - فندق الصفوة",
+  "status": "completed",
+  "department": "الصيانة والهندسة",
+  "notes": null,
+  "createdAt": "2026-12-03T12:29:29.000Z",
+  "updatedAt": "2026-12-06T10:58:18.000Z",
+  "departments": [
+   "الصيانة والهندسة"
+  ]
+ },
+ {
+  "id": 30001,
+  "title": "السلامة ومكافحة الحرائق",
+  "provider": "قسم التدريب",
+  "courseType": "internal",
+  "startDate": "2026-12-07",
+  "endDate": "2026-12-07",
+  "hours": 1,
+  "location": "قاعة التدريب بفندق الصفوة",
+  "status": "completed",
+  "department": "A&G (ACCOUNTS & EXECUTIVE OFFICE)",
+  "notes": null,
+  "createdAt": "2026-12-06T09:47:48.000Z",
+  "updatedAt": "2026-12-08T08:52:14.000Z",
+  "departments": [
+   "A&G (ACCOUNTS & EXECUTIVE OFFICE)",
+   "CONCIERGE",
+   "HOUSE KEEPING",
+   "HUMAN RESOURCES",
+   "KITCHEN",
+   "LAUNDRY",
+   "MASJID",
+   "RESTAURANT",
+   "STEWARDING",
+   "SUPPLY CHAINS",
+   "TNS",
+   "الأغذية والمشروبات",
+   "الإدارة العامة والحسابات",
+   "الاستقبال",
+   "التدبير الفندقي",
+   "الحجوزات",
+   "الصيانة والهندسة",
+   "الكاشير",
+   "المبيعات والتسويق",
+   "الموارد البشرية",
+   "المواقف",
+   "تقنية المعلومات",
+   "سلاسل الإمداد",
+   "قسم المطبخ"
+  ]
+ },
+ {
+  "id": 60001,
+  "title": "السلامة ومكافحة الحرائق",
+  "provider": "قسم التدريب",
+  "courseType": "internal",
+  "startDate": "2026-12-08",
+  "endDate": "2026-12-08",
+  "hours": 1,
+  "location": "قاعة التدريب -فندق الصفوة",
+  "status": "planned",
+  "department": "HOUSE KEEPING",
+  "notes": "التدريب شامل لجميع الاقسام التشغيلية",
+  "createdAt": "2026-12-06T10:18:35.000Z",
+  "updatedAt": "2026-12-06T10:18:35.000Z",
+  "departments": [
+   "HOUSE KEEPING"
+  ]
+ }
+]

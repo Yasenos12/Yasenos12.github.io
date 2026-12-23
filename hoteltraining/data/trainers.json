@@ -1,0 +1,152 @@
+[
+ {
+  "id": 90002,
+  "employeeId": 322,
+  "employeeNo": "8365",
+  "name": "محمد صادق حسين أحمد",
+  "jobTitle": "مشرف أدوار",
+  "department": "HOUSE KEEPING",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 150001,
+  "employeeId": 93,
+  "employeeNo": "2213333180",
+  "name": "حمادة رجب عبد الله سعد",
+  "jobTitle": "رئيس قسم الخبازة",
+  "department": "KITCHEN",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 60001,
+  "employeeId": 423,
+  "employeeNo": "7872",
+  "name": "فيصل عباس علي محمد",
+  "jobTitle": "مساعد خدمة الغرف",
+  "department": "الأغذية والمشروبات",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 30005,
+  "employeeId": 388,
+  "employeeNo": "8092",
+  "name": "محمد طارق تاج ولي خان",
+  "jobTitle": "مدير مطعم",
+  "department": "الأغذية والمشروبات",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 30004,
+  "employeeId": 366,
+  "employeeNo": "4046",
+  "name": "معين الحسين صديق",
+  "jobTitle": "مساعد مدير الأغذية والمشروبات",
+  "department": "الأغذية والمشروبات",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 30001,
+  "employeeId": 264,
+  "employeeNo": "8466",
+  "name": "محمد سالم محمد بكيش",
+  "jobTitle": "موظف إستقبال",
+  "department": "الاستقبال",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 90001,
+  "employeeId": 317,
+  "employeeNo": "8293",
+  "name": "جابر حسين",
+  "jobTitle": "عامل غرف",
+  "department": "التدبير الفندقي",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 90003,
+  "employeeId": 315,
+  "employeeNo": "7643",
+  "name": "محمد صالح أحمد عبد المجيد أمة علي",
+  "jobTitle": "مشرف مناطق عامة",
+  "department": "التدبير الفندقي",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 30002,
+  "employeeId": 530,
+  "employeeNo": "7871",
+  "name": "أحمد عبد ربه أحمد القاضي",
+  "jobTitle": "مشرف الصيانة",
+  "department": "الصيانة والهندسة",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 30003,
+  "employeeId": 527,
+  "employeeNo": "7565",
+  "name": "أسامه عبد الله سعيد الجيزاني",
+  "jobTitle": "مشرف أول الصيانة",
+  "department": "الصيانة والهندسة",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 1,
+  "employeeId": 533,
+  "employeeNo": "8110",
+  "name": "احمد عبدالمهيمن الحسنين السيد",
+  "jobTitle": "مشرف الصيانة",
+  "department": "الصيانة والهندسة",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 120001,
+  "employeeId": 399,
+  "employeeNo": "8128",
+  "name": "هشام علي احمد شريجي",
+  "jobTitle": "مشرف الصرافين",
+  "department": "الكاشير",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 180001,
+  "employeeId": 304,
+  "employeeNo": "8478",
+  "name": "قاسم عبدالوهاب وتري",
+  "jobTitle": "مشرف امتعة",
+  "department": "الكونسيرج",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 150003,
+  "employeeId": 333,
+  "employeeNo": "7470",
+  "name": "حسين كمال حسين أبو غياض",
+  "jobTitle": "الشيف العمومي",
+  "department": "قسم المطبخ",
+  "status": "active",
+  "notes": null
+ },
+ {
+  "id": 150002,
+  "employeeId": 334,
+  "employeeNo": "4403",
+  "name": "علي عبد الحميد علي الشيمي",
+  "jobTitle": "مساعد الشيف العمومي",
+  "department": "قسم المطبخ",
+  "status": "active",
+  "notes": null
+ }
+]
