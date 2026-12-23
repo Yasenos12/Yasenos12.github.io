@@ -158,6 +158,7 @@ async function fetchAll(table){
   return out;
 }
 async function upsertRows(table,rows){
+  rows=[...new Map(rows.map(r=>[String(r.id),r])).values()]; /* منع تكرار المعرّف في دفعة واحدة */
   for(let i=0;i<rows.length;i+=200){
     const chunk=rows.slice(i,i+200).map(r=>({id:String(r.id),data:r.data,updated_at:new Date().toISOString()}));
     const{error}=await sb.from(table).upsert(chunk);
@@ -422,8 +423,9 @@ const BASE_ACCOUNTS=[
  {no:"",name:"Training",email:"training@sadaa.com.sa",role:"مدير تدريب",dept:"الكل",status:"من المنصة الأصلية",notice:"بانتظار الإشعار"}];
 function allAccounts(){
   const map=new Map();
-  BASE_ACCOUNTS.forEach(a=>map.set(a.no||a.email,{...a}));
-  (overlay.accounts||[]).forEach(a=>map.set(String(a.no),{...map.get(String(a.no)),...a}));
+  const accKey=a=>a.no?String(a.no):String(a.email||"");
+  BASE_ACCOUNTS.forEach(a=>map.set(accKey(a),{...a}));
+  (overlay.accounts||[]).forEach(a=>map.set(accKey(a),{...map.get(accKey(a)),...a}));
   (overlay.revokedAdmins||[]).forEach(no=>{const a=map.get(String(no));if(a&&a.role==="مدير تدريب")a.role="مشاهد";});
   return [...map.values()];
 }
