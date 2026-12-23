@@ -257,7 +257,8 @@ function ovDel(key,id){
 
 /* ===== توحيد مسميات الأقسام: دمج المكرر عربي/إنجليزي في مسمى عربي واحد ===== */
 const DEPT_UNIFY={
-  "HOUSE KEEPING":"التدبير الفندقي","Housekeeping":"التدبير الفندقي","الإشراف الداخلي":"التدبير الفندقي",
+  "HOUSE KEEPING":"الإشراف الداخلي","Housekeeping":"الإشراف الداخلي","التدبير الفندقي":"الإشراف الداخلي",
+  "TNS":"النقل",
   "KITCHEN":"المطبخ","قسم المطبخ":"المطبخ",
   "SUPPLY CHAINS":"سلاسل الإمداد",
   "RESTAURANT":"المطاعم",
@@ -286,6 +287,9 @@ function normalizeDeptFields(item){
     if(JSON.stringify(n)!==JSON.stringify(item.departments)){item.departments=n;changed=true;}}
   if(item.dept&&item.dept!=="الكل"){const n=normalizeDeptName(item.dept);
     if(n!==item.dept){item.dept=n;changed=true;}}
+  if(item.category&&["التدبير الفندقي","HOUSE KEEPING","Housekeeping","TNS"].includes(String(item.category).trim())){
+    const n=normalizeDeptName(item.category);
+    if(n!==item.category){item.category=n;changed=true;}}
   return changed;
 }
 let pendingDeptWriteback={}; /* key -> Map(id->item): قيم موحّدة بانتظار الكتابة رجوعاً لقاعدة البيانات */
