@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>متابعة تدريب الإشراف الداخلي — صدى SADAA</title>
+<title>متابعة تدريب أقسام التشغيل — سدى</title>
 <style>
   :root{--purple:#5b2a86;--purple2:#7a3fa8;--bg:#f6f3fa;--card:#fff;--text:#241b30;--muted:#6f6480;--line:#e3d9f0;--green:#1e8e5a;--amber:#c47b12;--grey:#8a8296}
   *{box-sizing:border-box}
@@ -39,10 +39,22 @@
 </head>
 <body>
 <header>
-  <h1>متابعة تدريب الإشراف الداخلي — صدى SADAA</h1>
+  <h1>متابعة تدريب أقسام التشغيل — سدى</h1>
   <p id="mode">جارٍ التحميل…</p>
 </header>
 <main>
+  <section class="card no-print" id="authCard">
+    <h2>تسجيل الدخول</h2>
+    <div class="row">
+      <input id="empNo" placeholder="الرقم الوظيفي" style="flex:1;min-width:160px">
+      <input id="empPass" type="password" placeholder="كلمة السر" style="flex:1;min-width:160px">
+      <button id="loginBtn">دخول</button>
+      <button class="secondary" id="registerBtn">إنشاء حساب</button>
+      <button class="secondary" id="logoutBtn" hidden>خروج</button>
+    </div>
+    <p class="muted" id="authMsg">سجّل دخولك برقمك الوظيفي وكلمة السر.</p>
+  </section>
+  <div id="app" hidden>
   <section class="card no-print">
     <div class="stats">
       <div class="stat"><b id="statEmps">0</b>عدد الموظفين</div>
@@ -95,6 +107,7 @@
       <span>توقيع مدير الإدارة: ............................</span>
     </div>
   </section>
+</div>
 </main>
 
 <script src="config.js"></script>
@@ -249,7 +262,25 @@ $("notes").addEventListener("input", ()=>{
 $("search").addEventListener("input", renderTasks);
 $("filter").addEventListener("change", renderTasks);
 
-init();
+async function authAction(signup){
+  const no=$("empNo").value.trim(), pass=$("empPass").value;
+  if(!no||!pass) return alert("أدخل الرقم الوظيفي وكلمة السر");
+  const email=no+"@trainingpath.me";
+  const fn=signup?sb.auth.signUp({email,password:pass}):sb.auth.signInWithPassword({email,password:pass});
+  const {error}=await fn;
+  if(error) return alert(error.message);
+  await checkAuth();
+}
+async function checkAuth(){
+  const {data:{session}}=await sb.auth.getSession();
+  $("app").hidden=!session; $("logoutBtn").hidden=!session;
+  $("authMsg").textContent=session?"مسجل الدخول":"سجّل دخولك برقمك الوظيفي وكلمة السر.";
+  if(session) init();
+}
+$("loginBtn").onclick=()=>authAction(false);
+$("registerBtn").onclick=()=>authAction(true);
+$("logoutBtn").onclick=async()=>{await sb.auth.signOut();location.reload();};
+checkAuth();
 </script>
 </body>
 </html>
