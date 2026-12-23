@@ -139,11 +139,11 @@ let sbReady=false;   /* true بعد تحميل/زرع جداول Supabase بنج
 let sbLoading=false; /* منع المزامنة أثناء التحميل والزرع */
 function setSaved(state){
   const el=$("savedInd");if(!el)return;
-  const map={cloud:["● بيانات محفوظة في Supabase",""],
-    sync:["● جارٍ الحفظ في Supabase…","#b45309"],
+  const map={cloud:["● بيانات محفوظة",""],
+    sync:["● جارٍ الحفظ…","#b45309"],
     local:["● وضع محلي — البيانات في هذا المتصفح فقط","#b45309"],
     wait:["● بانتظار تهيئة قاعدة البيانات من مدير التدريب","#b45309"],
-    error:["● تعذّر الحفظ في Supabase — محفوظ محلياً","#b91c1c"]};
+    error:["● تعذّر الحفظ — محفوظ محلياً","#b91c1c"]};
   const m=map[state]||map.local;el.textContent=m[0];el.style.color=m[1];
 }
 async function fetchAll(table){
@@ -179,7 +179,7 @@ async function sbUpsertItem(key,item){
   const{error}=await sb.from(SB_TABLES[key])
     .upsert({id:String(item.id),data:item,updated_at:new Date().toISOString()});
   if(error){console.error(error);setSaved("error");
-    alert("تعذّر الحفظ في Supabase: "+error.message+"\nحُفظ التعديل محلياً في هذا المتصفح وسيُرحَّل عند عودة الاتصال.");}
+    alert("تعذّر الحفظ: "+error.message+"\nحُفظ التعديل محلياً في هذا المتصفح وسيُرحَّل عند عودة الاتصال.");}
   else setSaved("cloud");
 }
 async function sbDeleteItem(key,id){
@@ -187,7 +187,7 @@ async function sbDeleteItem(key,id){
   setSaved("sync");
   const{error}=await sb.from(SB_TABLES[key]).delete().eq("id",String(id));
   if(error){console.error(error);setSaved("error");
-    alert("تعذّر الحذف من Supabase: "+error.message+"\nحُذف محلياً وسيُرحَّل عند عودة الاتصال.");}
+    alert("تعذّر الحذف: "+error.message+"\nحُذف محلياً وسيُرحَّل عند عودة الاتصال.");}
   else setSaved("cloud");
 }
 /* صفوف الحسابات والأدوار ومنح البريد وطلبات الاستعادة في sadaa_accounts */
@@ -1090,7 +1090,7 @@ async function saveResetPass(no){
   ex.notice="بانتظار الإشعار";ex.mustChangePassword=true;
   (overlay.resetRequests||[]).forEach(r=>{if(String(r.no)===String(no))r.status="done";});
   saveOverlay();closeModal();renderUsers();
-  alert("سُجّلت إعادة التعيين لحساب "+no+" وعُلّم بانتظار الإشعار. تغيير كلمة مرور مستخدم آخر فعلياً يتطلب مفتاح خدمة Supabase أو دخول المستخدم نفسه، فسلّمها يدوياً ليغيّرها عند أول دخول.");
+  alert("سُجّلت إعادة التعيين لحساب "+no+" وعُلّم بانتظار الإشعار. تغيير كلمة مرور مستخدم آخر فعلياً يتطلب دخول المستخدم نفسه، فسلّمها يدوياً ليغيّرها عند أول دخول.");
 }
 function resolveReset(id){
   if(!guardAdmin())return;
@@ -1143,7 +1143,7 @@ async function loadTasks(){
   $("newRole").innerHTML=ROLES.map(r=>`<option>${esc(r.role)}</option>`).join("");
   if(sb){
     const{data:emps,error}=await sb.from("employees").select("*").order("created_at");
-    if(error){alert("خطأ في قراءة Supabase: "+error.message);}
+    if(error){alert("خطأ في قراءة البيانات: "+error.message);}
     else{
       const{data:prog}=await sb.from("progress").select("*");
       employees=(emps||[]).map(e=>({...e,progress:(prog||[]).filter(p=>p.employee_id===e.id)
