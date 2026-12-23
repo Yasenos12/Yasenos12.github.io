@@ -196,7 +196,14 @@ function buildPages(){
       <select id="trDept" style="flex:1;min-width:180px"></select>
       <button class="btn" onclick="trainerModal()">+ تسجيل مدرب</button>
     </div><div style="overflow-x:auto"><table><thead><tr><th>المدرب</th><th>الرقم الوظيفي</th><th>المسمى</th><th>القسم</th><th>الحالة</th><th></th></tr></thead>
-    <tbody id="trRows"></tbody></table></div></div>`)
+    <tbody id="trRows"></tbody></table></div></div>
+    <div class="card"><h3 style="margin-top:0;color:var(--purple)">أداء مدربي الأقسام</h3>
+      <p class="muted">متابعة الخطة الشهرية الهجرية مقابل أنشطة وحضور القسم المسجلة.</p>
+      <div style="overflow-x:auto"><table><thead><tr><th>المدرب</th><th>القسم</th><th>الشهر الهجري</th><th>المخطط</th><th>الأنشطة المنفذة</th><th>الحاضرون</th><th>ساعات الحضور</th><th>الإنجاز</th><th>حالة الخطة</th></tr></thead>
+      <tbody id="perfRows"></tbody></table></div></div>
+    <div class="card"><h3 style="margin-top:0;color:var(--purple)">الخطط الشهرية</h3>
+      <div style="overflow-x:auto"><table><thead><tr><th>المدرب</th><th>القسم</th><th>الشهر الهجري</th><th>تهيئة جدد</th><th>تدريب تنشيطي</th><th>أنشطة مخططة</th><th>الإجمالي</th><th>الحالة</th><th></th></tr></thead>
+      <tbody id="planRows"></tbody></table></div></div>`)
   +pageShell("courses","الدورات التدريبية","الدورات وإسناد الموظفين وكشوف الحضور",`
     <div class="card"><div class="row">
       <input id="coSearch" placeholder="بحث في الدورات…" style="flex:2;min-width:200px">
@@ -263,7 +270,43 @@ function modalFoot(saveLabel,fn){return `<div class="row" style="margin-top:20px
   <button class="btn" onclick="${fn}">${saveLabel}</button>
   <button class="btn secondary" onclick="closeModal()">إلغاء</button></div>`;}
 
+/* ===== خطط مدربي الأقسام الشهرية ===== */
+let dashPlanDept="";
+function hijriNow(){
+  const parts=new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura",{month:"long",year:"numeric"}).formatToParts(new Date());
+  const month=parts.find(x=>x.type==="month")?.value||"",year=parts.find(x=>x.type==="year")?.value||"";
+  const num=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura",{month:"numeric",year:"numeric"}).formatToParts(new Date());
+  const m=num.find(x=>x.type==="month")?.value||"",y=num.find(x=>x.type==="year")?.value||"";
+  return {key:y+"-"+m,label:month+" "+year.replace(/\s*هـ\s*$/,"")+" هـ"};
+}
+function monthlyPlans(){return Array.isArray(overlay.monthlyPlans)?overlay.monthlyPlans:[];}
+function planFor(id,key){return monthlyPlans().find(x=>x.trainerId===id&&x.monthKey===(key||hijriNow().key));}
+function planTotals(list){return list.reduce((a,x)=>({newStaff:a.newStaff+(+x.newStaff||0),refresher:a.refresher+(+x.refresher||0),activities:a.activities+(+x.activities||0),completed:a.completed+(x.completed?1:0)}),{newStaff:0,refresher:0,activities:0,completed:0});}
+
 /* ===== لوحة المعلومات ===== */
+function planSummaryHTML(){
+  const h=hijriNow();
+  const tdepts=[...new Set(D.trainers.map(t=>t.department).filter(Boolean))].sort();
+  const trainers=dashPlanDept?D.trainers.filter(t=>t.department===dashPlanDept):D.trainers;
+  const ids=new Set(trainers.map(t=>t.id));
+  const plans=monthlyPlans().filter(x=>x.monthKey===h.key&&ids.has(x.trainerId));
+  const tot=planTotals(plans);
+  const pct=trainers.length?Math.round(tot.completed/trainers.length*100):0;
+  return `<div class="card"><div class="row" style="justify-content:space-between">
+    <h3 style="margin:0;color:var(--purple)">الخطة الشهرية والإنجاز — ${esc(h.label)}</h3>
+    <select onchange="dashPlanDept=this.value;renderDash()" style="min-width:220px">
+      <option value="">جميع الأقسام</option>
+      ${tdepts.map(d=>`<option ${d===dashPlanDept?"selected":""}>${esc(d)}</option>`).join("")}
+    </select></div>
+    <div class="stats" style="margin-top:14px">
+      <div class="stat"><b>${tot.newStaff}</b><span>موظف جديد مخطط لتهيئته</span></div>
+      <div class="stat"><b>${tot.refresher}</b><span>موظف مخطط لتدريبه تنشيطياً</span></div>
+      <div class="stat"><b>${tot.activities}</b><span>نشاط تدريب مخطط</span></div>
+      <div class="stat"><b>${tot.completed} / ${trainers.length}</b><span>خطة مكتملة</span></div>
+      <div class="stat"><b>${pct}%</b><span>نسبة إنجاز الخطط</span></div>
+    </div><div class="bar"><i style="width:${pct}%"></i></div>
+    <p class="muted">${plans.length} خطة مسجلة لهذا الشهر من ${trainers.length} مدرب قسم.</p></div>`;
+}
 function renderDash(){
   const dc={};D.staff.forEach(e=>dc[e.department]=(dc[e.department]||0)+1);
   const stats=[[D.staff.length,"موظف"],[Object.keys(dc).length,"إدارة"],[D.trainers.length,"مدرب قسم"],
@@ -276,6 +319,7 @@ function renderDash(){
      <button class="btn" onclick="recordModal()">+ تسجيل مشاركة</button>
      <button class="btn secondary" onclick="showPage('reports')">التقارير والتصدير</button>
      <button class="btn secondary" onclick="showPage('tasks')">مهام التشغيل</button></div></div>
+   ${planSummaryHTML()}
    <div class="card"><h3 style="margin-top:0;color:var(--purple)">الموظفون حسب الإدارة</h3>
      ${Object.entries(dc).sort((a,b)=>b[1]-a[1]).map(([d,n])=>`
        <div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 2px">
@@ -342,6 +386,35 @@ function renderTrainers(){
     <button class="btn secondary small" onclick="trainerModal(${t.id})">تعديل</button>
     <button class="btn danger small" onclick="delItem('trainers',${t.id},'المدرب ${esc(t.name)}')">حذف</button></td></tr>`).join("")
     ||`<tr><td colspan="6" class="empty">لا نتائج</td></tr>`;
+  renderTrainerPerformance(list);
+}
+function trainerActual(t){
+  const recs=D.records.filter(r=>r.department===t.department);
+  const present=recs.filter(r=>r.attendance==="present");
+  const courses=new Set(present.map(r=>r.courseId));
+  return {activities:courses.size,present:present.length,hours:present.reduce((a,r)=>a+(+r.hoursCompleted||0),0)};
+}
+function renderTrainerPerformance(list){
+  const h=hijriNow();
+  $("perfRows").innerHTML=list.map(t=>{
+    const pl=planFor(t.id,h.key),act=trainerActual(t);
+    const planned=pl?(+pl.newStaff||0)+(+pl.refresher||0)+(+pl.activities||0):0;
+    const pct=pl&&pl.activities?Math.min(100,Math.round(act.activities/(+pl.activities)*100)):(pl&&pl.completed?100:0);
+    return `<tr><td><b>${esc(t.name)}</b></td><td>${esc(t.department)}</td><td>${esc(pl?pl.monthLabel:h.label)}</td>
+      <td>${pl?planned:"—"}</td><td>${act.activities}</td><td>${act.present}</td><td>${act.hours}</td>
+      <td><b style="color:var(--teal)">${pl?pct+"%":"—"}</b><div class="bar"><i style="width:${pct}%"></i></div></td>
+      <td>${pl?(pl.completed?'<span class="badge green">مكتملة</span>':'<span class="badge amber">قيد التنفيذ</span>'):'<span class="badge grey">لا خطة</span>'}</td></tr>`;
+  }).join("")||`<tr><td colspan="9" class="empty">لا نتائج</td></tr>`;
+  const ids=new Set(list.map(t=>t.id));
+  const plans=monthlyPlans().filter(x=>ids.has(x.trainerId)).slice().sort((a,b)=>String(b.monthKey).localeCompare(String(a.monthKey)));
+  $("planRows").innerHTML=plans.map(pl=>{
+    const t=D.trainers.find(x=>x.id===pl.trainerId)||{};
+    const total=(+pl.newStaff||0)+(+pl.refresher||0)+(+pl.activities||0);
+    return `<tr><td><b>${esc(t.name||"—")}</b></td><td>${esc(t.department||"—")}</td><td>${esc(pl.monthLabel)}</td>
+      <td>${+pl.newStaff||0}</td><td>${+pl.refresher||0}</td><td>${+pl.activities||0}</td><td><b>${total}</b></td>
+      <td>${pl.completed?'<span class="badge green">اكتملت</span>':'<span class="badge amber">قيد التنفيذ</span>'}</td>
+      <td><button class="btn secondary small" onclick="planModal(${pl.trainerId},'${esc(pl.monthKey)}')">تعديل</button></td></tr>`;
+  }).join("")||`<tr><td colspan="9" class="empty">لا خطط شهرية مسجلة بعد — اضغط «خطة شهر» بجانب أي مدرب.</td></tr>`;
 }
 function trainerModal(id){
   editId=id??null;const t=id?D.trainers.find(x=>x.id===id):{};
@@ -361,15 +434,31 @@ function saveTrainer(){
   if(editId)ovEdit("trainers",editId,v);else ovAdd("trainers",{id:newId(),...v});
   refreshData();closeModal();renderTrainers();
 }
-function planModal(id){
-  const t=D.trainers.find(x=>x.id===id);
-  const key="plan-"+id;const saved=overlay[key]||"";
-  openModal(`<h3>خطة شهر — ${esc(t.name)}</h3>
-   <p class="muted">القسم: ${esc(t.department)} — تُحفظ الخطة في هذا المتصفح.</p>
-   ${fld("خطة التدريب الشهرية",`<textarea id="f_plan" rows="7" placeholder="موضوعات التدريب ومواعيدها خلال الشهر…">${esc(saved)}</textarea>`)}
-   ${modalFoot("حفظ الخطة",`savePlan(${id})`)}`);
+function planModal(id,monthKey){
+  const t=D.trainers.find(x=>x.id===id);if(!t)return;
+  const h=hijriNow();const key=monthKey||h.key;
+  const pl=planFor(id,key)||{};
+  const label=pl.monthLabel||h.label;
+  openModal(`<h3>خطة المدرب الشهرية — ${esc(label)}</h3>
+   <p class="muted">${esc(t.name)} — القسم: ${esc(t.department)} — تُحفظ الخطة في هذا المتصفح.</p>
+   ${fld("عدد الموظفين الجدد المخطط لتهيئتهم",`<input id="f_planNew" type="number" min="0" step="1" value="${+pl.newStaff||0}">`)}
+   ${fld("عدد الموظفين المخطط لتدريبهم تنشيطياً",`<input id="f_planRef" type="number" min="0" step="1" value="${+pl.refresher||0}">`)}
+   ${fld("عدد أنشطة التدريب المخططة",`<input id="f_planAct" type="number" min="0" step="1" value="${+pl.activities||0}">`)}
+   <label style="display:flex;gap:10px;align-items:center;color:var(--text);margin-top:16px">
+     <input id="f_planDone" type="checkbox" style="width:auto" ${pl.completed?"checked":""}> اكتملت خطة الشهر</label>
+   <div class="row" style="margin-top:20px;justify-content:flex-start">
+     <button class="btn" onclick="savePlan(${id},'${key}','${esc(label)}')">حفظ الخطة</button>
+     <button class="btn secondary" onclick="closeModal()">إلغاء</button></div>`);
 }
-function savePlan(id){overlay["plan-"+id]=$("f_plan").value;saveOverlay();closeModal();}
+function savePlan(id,monthKey,monthLabel){
+  const vals=[$("f_planNew").value,$("f_planRef").value,$("f_planAct").value].map(v=>Number(v));
+  if(vals.some(v=>!Number.isFinite(v)||v<0))return alert("أدخل أعداداً صحيحة غير سالبة");
+  if(!Array.isArray(overlay.monthlyPlans))overlay.monthlyPlans=[];
+  const item={trainerId:id,monthKey,monthLabel,newStaff:vals[0],refresher:vals[1],activities:vals[2],completed:$("f_planDone").checked,updatedAt:new Date().toISOString()};
+  const i=overlay.monthlyPlans.findIndex(x=>x.trainerId===id&&x.monthKey===monthKey);
+  if(i>=0)overlay.monthlyPlans[i]=item;else overlay.monthlyPlans.push(item);
+  saveOverlay();closeModal();renderTrainers();
+}
 
 /* ===== الدورات ===== */
 const courseStatus=s=>({completed:"مكتملة",ongoing:"جارية",planned:"مخططة",cancelled:"ملغاة"}[s]||s||"—");
