@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>متابعة تدريب الإشراف الداخلي — صدى SADAA</title>
+<style>
+  :root{--purple:#5b2a86;--purple2:#7a3fa8;--bg:#f6f3fa;--card:#fff;--text:#241b30;--muted:#6f6480;--line:#e3d9f0;--green:#1e8e5a;--amber:#c47b12;--grey:#8a8296}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Sakkal Majalla","Amiri","Noto Naskh Arabic",serif;background:var(--bg);color:var(--text);font-size:19px}
+  header{background:linear-gradient(135deg,var(--purple),var(--purple2));color:#fff;padding:22px 18px;text-align:center}
+  header h1{margin:0;font-size:30px}
+  header p{margin:4px 0 0;opacity:.9}
+  main{max-width:1080px;margin:0 auto;padding:18px 14px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px;box-shadow:0 2px 10px rgba(91,42,134,.06)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  input,select,textarea,button{font-family:inherit;font-size:18px;border-radius:9px;border:1px solid var(--line);padding:8px 12px;background:#fff;color:var(--text)}
+  button{background:var(--purple);color:#fff;border-color:var(--purple);cursor:pointer}
+  button.secondary{background:#fff;color:var(--purple)}
+  button.danger{background:#fff;color:#b3261e;border-color:#e5b6b3}
+  .stats{display:flex;gap:14px;flex-wrap:wrap}
+  .stat{flex:1;min-width:150px;text-align:center;background:#faf7fd;border:1px solid var(--line);border-radius:12px;padding:12px}
+  .stat b{display:block;font-size:30px;color:var(--purple)}
+  .emp{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px;cursor:pointer;background:#fff}
+  .emp.active{border-color:var(--purple);box-shadow:0 0 0 2px rgba(91,42,134,.18)}
+  .bar{height:12px;background:#eee6f7;border-radius:8px;overflow:hidden;margin-top:8px}
+  .bar i{display:block;height:100%;background:var(--green);width:0;transition:width .3s}
+  .muted{color:var(--muted)}
+  table{width:100%;border-collapse:collapse}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:right;vertical-align:top}
+  th{color:var(--purple)}
+  .st-mastered{color:var(--green);font-weight:bold}
+  .st-in_training{color:var(--amber);font-weight:bold}
+  .st-not_started{color:var(--grey)}
+  #mode{font-size:16px}
+  .empty{text-align:center;color:var(--muted);padding:26px 10px}
+  @media print{header,.no-print{display:none}body{background:#fff}.card{box-shadow:none;border:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>متابعة تدريب الإشراف الداخلي — صدى SADAA</h1>
+  <p id="mode">جارٍ التحميل…</p>
+</header>
+<main>
+  <section class="card no-print">
+    <div class="stats">
+      <div class="stat"><b id="statEmps">0</b>عدد الموظفين</div>
+      <div class="stat"><b id="statPct">0%</b>نسبة الإتقان الإجمالية</div>
+      <div class="stat"><b id="statTasks">0</b>مهام متقنة</div>
+    </div>
+  </section>
+
+  <section class="card no-print">
+    <h2>إضافة موظف</h2>
+    <div class="row">
+      <input id="newName" placeholder="اسم الموظف" style="flex:2;min-width:180px">
+      <select id="newRole" style="flex:2;min-width:200px"></select>
+      <button id="addBtn">إضافة</button>
+    </div>
+  </section>
+
+  <section class="card no-print">
+    <h2>الموظفون</h2>
+    <div id="empList"></div>
+  </section>
+
+  <section class="card" id="detailCard" hidden>
+    <div class="row" style="justify-content:space-between">
+      <h2 id="detailTitle" style="margin:0"></h2>
+      <span class="no-print">
+        <button class="secondary" onclick="window.print()">طباعة التقرير</button>
+        <button class="danger" id="delBtn">حذف الموظف</button>
+      </span>
+    </div>
+    <p class="muted" id="detailMeta"></p>
+    <div class="bar"><i id="detailBar"></i></div>
+    <div class="row no-print" style="margin:14px 0">
+      <input id="search" placeholder="بحث في المهام…" style="flex:2;min-width:180px">
+      <select id="filter">
+        <option value="all">الكل</option>
+        <option value="not_started">لم يبدأ</option>
+        <option value="in_training">قيد التدريب</option>
+        <option value="mastered">متقن</option>
+      </select>
+    </div>
+    <table>
+      <thead><tr><th style="width:44px">م</th><th>المهمة</th><th style="width:190px">الحالة</th><th style="width:170px">تاريخ الإتقان</th></tr></thead>
+      <tbody id="taskRows"></tbody>
+    </table>
+    <h3>ملاحظات عامة</h3>
+    <textarea id="notes" rows="3" style="width:100%" placeholder="ملاحظات التدريب…"></textarea>
+    <div style="margin-top:36px;display:flex;justify-content:space-between">
+      <span>توقيع الموظف: ............................</span>
+      <span>توقيع مدير الإدارة: ............................</span>
+    </div>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const $ = id => document.getElementById(id);
+const STATUS = {not_started:"لم يبدأ", in_training:"قيد التدريب", mastered:"متقن"};
+let ROLES = [], employees = [], selectedId = null, sb = null;
+
+const cfg = window.APP_CONFIG || {};
+if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && window.supabase) {
+  sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+}
+
+async function loadJSON(path){ const r = await fetch(path); return r.json(); }
+
+async function init(){
+  ROLES = await loadJSON("data/tasks.json");
+  $("newRole").innerHTML = ROLES.map(r=>`<option>${r.role}</option>`).join("");
+  if (sb) {
+    $("mode").textContent = "متصل بـ Supabase — تُحفظ الإضافات والتعديلات في قاعدة البيانات";
+    await loadFromSupabase();
+  } else {
+    $("mode").textContent = "وضع محلي — تُحفظ البيانات في هذا المتصفح (املأ config.js للربط بـ Supabase)";
+    const saved = localStorage.getItem("housekeeping-training");
+    if (saved) employees = JSON.parse(saved);
+    else { employees = (await loadJSON("data/seed.json")).employees; persistLocal(); }
+  }
+  if (employees.length) selectedId = employees[0].id;
+  render();
+}
+
+async function loadFromSupabase(){
+  const {data: emps, error} = await sb.from("employees").select("*").order("created_at");
+  if (error) { alert("خطأ في قراءة Supabase: " + error.message); return; }
+  const {data: prog} = await sb.from("progress").select("*");
+  employees = (emps||[]).map(e => ({...e, progress:(prog||[])
+    .filter(p=>p.employee_id===e.id)
+    .map(p=>({taskIndex:p.task_index, status:p.status, masteredDate:p.mastered_date}))}));
+}
+
+function persistLocal(){ if(!sb) localStorage.setItem("housekeeping-training", JSON.stringify(employees)); }
+function roleTasks(role){ const r = ROLES.find(x=>x.role===role); return r ? r.tasks : []; }
+function empProgress(e){ const total = roleTasks(e.role).length;
+  const done = e.progress.filter(p=>p.status==="mastered").length;
+  return {total, done, pct: total ? Math.round(done/total*100) : 0}; }
+function current(){ return employees.find(e=>e.id===selectedId); }
+
+function render(){
+  const totalTasks = employees.reduce((s,e)=>s+empProgress(e).total,0);
+  const doneTasks  = employees.reduce((s,e)=>s+empProgress(e).done,0);
+  $("statEmps").textContent = employees.length;
+  $("statTasks").textContent = doneTasks + " / " + totalTasks;
+  $("statPct").textContent = (totalTasks ? Math.round(doneTasks/totalTasks*100) : 0) + "%";
+
+  $("empList").innerHTML = employees.length ? employees.map(e=>{
+    const p = empProgress(e);
+    return `<div class="emp ${e.id===selectedId?'active':''}" onclick="selectEmp('${e.id}')">
+      <b>${e.name}</b> <span class="muted">— ${e.role} — متقن ${p.done} من ${p.total} (${p.pct}%)</span>
+      <div class="bar"><i style="width:${p.pct}%"></i></div></div>`;
+  }).join("") : `<div class="empty">لا يوجد موظفون بعد — أضف أول موظف من الأعلى.</div>`;
+
+  const e = current();
+  $("detailCard").hidden = !e;
+  if (!e) return;
+  const p = empProgress(e);
+  $("detailTitle").textContent = e.name;
+  $("detailMeta").textContent = `${e.role} — متقن ${p.done} من ${p.total} مهمة (${p.pct}%)`;
+  $("detailBar").style.width = p.pct + "%";
+  $("notes").value = e.notes || "";
+  renderTasks();
+}
+
+function renderTasks(){
+  const e = current(); if(!e) return;
+  const q = $("search").value.trim(), f = $("filter").value;
+  const byIndex = {}; e.progress.forEach(p=>byIndex[p.taskIndex]=p);
+  $("taskRows").innerHTML = roleTasks(e.role).map((task,i)=>{
+    const p = byIndex[i] || {status:"not_started", masteredDate:null};
+    if (f!=="all" && p.status!==f) return "";
+    if (q && !task.includes(q)) return "";
+    const opts = Object.entries(STATUS).map(([v,label])=>
+      `<option value="${v}" ${v===p.status?"selected":""}>${label}</option>`).join("");
+    return `<tr><td>${i+1}</td><td>${task}</td>
+      <td><select class="st-${p.status}" onchange="setStatus(${i},this.value)">${opts}</select></td>
+      <td><input type="date" value="${p.masteredDate||""}" onchange="setDate(${i},this.value)"></td></tr>`;
+  }).join("");
+}
+
+function selectEmp(id){ selectedId = id; render(); }
+
+async function upsertProgress(e, entry){
+  if (sb) {
+    const {error} = await sb.from("progress").upsert({
+      employee_id:e.id, task_index:entry.taskIndex,
+      status:entry.status, mastered_date:entry.masteredDate || null
+    });
+    if (error) alert("خطأ في الحفظ: " + error.message);
+  } else persistLocal();
+}
+
+async function setStatus(i, status){
+  const e = current();
+  let entry = e.progress.find(p=>p.taskIndex===i);
+  if (!entry){ entry = {taskIndex:i, status, masteredDate:null}; e.progress.push(entry); }
+  entry.status = status;
+  if (status==="mastered" && !entry.masteredDate) entry.masteredDate = new Date().toISOString().slice(0,10);
+  await upsertProgress(e, entry); render();
+}
+async function setDate(i, date){
+  const e = current();
+  let entry = e.progress.find(p=>p.taskIndex===i);
+  if (!entry){ entry = {taskIndex:i, status:"not_started", masteredDate:date||null}; e.progress.push(entry); }
+  entry.masteredDate = date || null;
+  await upsertProgress(e, entry);
+}
+
+$("addBtn").onclick = async ()=>{
+  const name = $("newName").value.trim(), role = $("newRole").value;
+  if (!name) return alert("أدخل اسم الموظف");
+  if (sb) {
+    const {data, error} = await sb.from("employees").insert({name, role}).select().single();
+    if (error) return alert("خطأ في الإضافة: " + error.message);
+    employees.push({...data, progress:[]}); selectedId = data.id;
+  } else {
+    const e = {id:"local-"+Date.now(), name, role, notes:"", progress:[]};
+    employees.push(e); selectedId = e.id; persistLocal();
+  }
+  $("newName").value = ""; render();
+};
+
+$("delBtn").onclick = async ()=>{
+  const e = current(); if(!e) return;
+  if (!confirm("حذف الموظف " + e.name + " وكل تقدمه؟")) return;
+  if (sb) { const {error} = await sb.from("employees").delete().eq("id", e.id);
+    if (error) return alert("خطأ في الحذف: " + error.message); }
+  employees = employees.filter(x=>x.id!==e.id);
+  selectedId = employees.length ? employees[0].id : null;
+  persistLocal(); render();
+};
+
+let notesTimer;
+$("notes").addEventListener("input", ()=>{
+  const e = current(); if(!e) return;
+  e.notes = $("notes").value;
+  clearTimeout(notesTimer);
+  notesTimer = setTimeout(async ()=>{
+    if (sb) await sb.from("employees").update({notes:e.notes}).eq("id", e.id);
+    else persistLocal();
+  }, 600);
+});
+$("search").addEventListener("input", renderTasks);
+$("filter").addEventListener("change", renderTasks);
+
+init();
+</script>
+</body>
+</html>
