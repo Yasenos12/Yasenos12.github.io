@@ -129,6 +129,12 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 let sb=null;const cfg=window.APP_CONFIG||{};
 if(cfg.SUPABASE_URL&&cfg.SUPABASE_ANON_KEY&&window.supabase)sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
+/* عميل زائر مستقل بلا جلسة: لإرسال طلب استعادة كلمة المرور قبل تسجيل الدخول
+   إلى جدول sadaa_reset_requests (إدراج فقط للزوار) */
+let sbAnon=null;
+if(cfg.SUPABASE_URL&&cfg.SUPABASE_ANON_KEY&&window.supabase)
+  sbAnon=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY,
+    {auth:{persistSession:false,autoRefreshToken:false,storageKey:"sadaa-anon-tmp"}});
 
 /* ===== ربط Supabase: المصدر الأساسي للبيانات =====
    الجداول sadaa_* (انظر supabase-schema.sql). JSON وlocalStorage احتياط
@@ -383,9 +389,10 @@ async function loadFromSupabase(){
       overlay.accounts=accRows.filter(r=>r.data&&r.data.kind==="account").map(strip);
       overlay.emailGrants=accRows.filter(r=>r.data&&r.data.kind==="emailGrant").map(strip);
       const dbReqs=accRows.filter(r=>r.data&&r.data.kind==="resetRequest").map(strip);
-      const dbReqIds=new Set(dbReqs.map(r=>String(r.id)));
-      const localReqs=(overlay.resetRequests||[]).filter(r=>!dbReqIds.has(String(r.id)));
-      overlay.resetRequests=dbReqs.concat(localReqs);
+      const newReqs=await fetchResetRequests()||[];
+      const knownIds=new Set([...dbReqs,...newReqs].map(r=>String(r.id)));
+      const localReqs=(overlay.resetRequests||[]).filter(r=>!knownIds.has(String(r.id)));
+      overlay.resetRequests=mergeResetRequests(dbReqs,newReqs,overlay.resetRequests||[]);
       overlay.revokedAdmins=accRows.filter(r=>r.data&&r.data.kind==="revokedAdmin").map(r=>r.data.no);
       const planRows=await fetchAll("sadaa_monthly_plans");
       const dbPlans=planRows.map(r=>r.data);
@@ -1106,6 +1113,7 @@ function renderUsers(){
   if(!isAdmin()){$("usersBody").innerHTML=`<div class="card empty">قسم المستخدمين والصلاحيات لمدير التدريب فقط.</div>`;return;}
   const accounts=allAccounts();
   const grants=overlay.emailGrants||[];
+  refreshResetRequests();
   const reqs=(overlay.resetRequests||[]).filter(r=>r.status!=="done");
   const admins=accounts.filter(a=>a.role==="مدير تدريب").length;
   $("usersBody").innerHTML=`
@@ -1266,13 +1274,13 @@ async function saveResetPass(no){
   let ex=overlay.accounts.find(x=>String(x.no)===String(no));
   if(!ex){const a=allAccounts().find(x=>String(x.no)===String(no));ex={...a,no:String(no)};overlay.accounts.push(ex);}
   ex.notice="بانتظار الإشعار";ex.mustChangePassword=true;
-  (overlay.resetRequests||[]).forEach(r=>{if(String(r.no)===String(no))r.status="done";});
+  await markResetsDone(r=>String(r.no)===String(no));
   saveOverlay();closeModal();renderUsers();
   alert("سُجّلت إعادة التعيين لحساب "+no+" وعُلّم بانتظار الإشعار. تغيير كلمة مرور مستخدم آخر فعلياً يتطلب دخول المستخدم نفسه، فسلّمها يدوياً ليغيّرها عند أول دخول.");
 }
-function resolveReset(id){
+async function resolveReset(id){
   if(!guardAdmin())return;
-  (overlay.resetRequests||[]).forEach(r=>{if(r.id===id)r.status="done";});
+  await markResetsDone(r=>String(r.id)===String(id));
   saveOverlay();renderUsers();
 }
 function grantModal(){
@@ -1300,16 +1308,90 @@ function delGrant(id){
   overlay.emailGrants=(overlay.emailGrants||[]).filter(g=>g.id!==id);
   saveOverlay();renderUsers();
 }
-function requestReset(){
+
+/* ===== طلبات استعادة كلمة المرور =====
+   تُدرج مباشرة في جدول sadaa_reset_requests قبل تسجيل الدخول،
+   وتُقرأ منه في لوحة المستخدمين مع الطلبات القديمة في sadaa_accounts */
+async function insertResetRequest(req){
+  if(!sbAnon)return false;
+  const{error}=await sbAnon.from("sadaa_reset_requests")
+    .insert({id:String(req.id),data:{...req,delivered:true}});
+  if(!error)return true;
+  if(error.code==="23505")return true; /* موجود أصلاً: إعادة المحاولة آمنة */
+  console.error("reset request insert failed",error);
+  return false;
+}
+function mergeResetRequests(...lists){
+  const map=new Map();
+  lists.flat().forEach(r=>{
+    if(!r||r.id==null)return;
+    const k=String(r.id),cur=map.get(k);
+    if(!cur){map.set(k,{...r});return;}
+    const merged={...cur,...r};
+    if(cur.status==="done"||r.status==="done")merged.status="done";
+    if(cur.delivered||r.delivered)merged.delivered=true;
+    map.set(k,merged);
+  });
+  return [...map.values()].sort((a,b)=>String(a.requestedAt||"").localeCompare(String(b.requestedAt||"")));
+}
+async function retryPendingResets(){
+  const pending=(overlay.resetRequests||[]).filter(r=>r.status!=="done"&&!r.delivered);
+  if(!pending.length||!sbAnon)return;
+  let changed=false;
+  for(const r of pending){
+    if(await insertResetRequest(r)){r.delivered=true;changed=true;}
+  }
+  if(changed)saveOverlay(true);
+}
+async function fetchResetRequests(){
+  /* قراءة الجدول الجديد بعد الدخول؛ غيابه (قبل تنفيذ SQL) لا يكسر التحميل */
+  if(!sb)return null;
+  try{
+    const rows=await fetchAll("sadaa_reset_requests");
+    return rows.map(r=>({...(r.data||{}),id:(r.data&&r.data.id!=null)?r.data.id:r.id,delivered:true}));
+  }catch(e){console.error("reset requests fetch failed",e);return null;}
+}
+async function markResetsDone(pred){
+  const hit=(overlay.resetRequests||[]).filter(r=>pred(r)&&r.status!=="done");
+  hit.forEach(r=>r.status="done");
+  if(sb&&hit.length){
+    try{
+      await upsertRows("sadaa_reset_requests",
+        hit.map(r=>({id:String(r.id),data:{...r,delivered:true}})));
+      hit.forEach(r=>r.delivered=true);
+    }catch(e){console.error("reset requests update failed",e);}
+  }
+  return hit.length;
+}
+let resetFetchAt=0;
+async function refreshResetRequests(){
+  if(!sb||!sbReady||Date.now()-resetFetchAt<15000)return;
+  resetFetchAt=Date.now();
+  const fresh=await fetchResetRequests();
+  if(!fresh)return;
+  const before=JSON.stringify(overlay.resetRequests||[]);
+  overlay.resetRequests=mergeResetRequests(overlay.resetRequests||[],fresh);
+  if(JSON.stringify(overlay.resetRequests)!==before){saveOverlay(true);renderUsers();}
+}
+async function requestReset(){
   const no=$("empNo").value.trim();
   if(!no)return alert("أدخل رقمك الوظيفي أولاً ثم اضغط طلب استعادة كلمة المرور");
   overlay.resetRequests=overlay.resetRequests||[];
-  if(!overlay.resetRequests.some(r=>String(r.no)===no&&r.status!=="done")){
+  let req=overlay.resetRequests.find(r=>String(r.no)===no&&r.status!=="done");
+  if(!req){
     const e=(D.staff||[]).find(x=>String(x.employeeNo)===no);
-    overlay.resetRequests.push({id:newId(),no,name:e?e.name:"",requestedAt:new Date().toISOString(),status:"pending"});
-    saveOverlay();
+    req={id:newId(),no,name:e?e.name:"",requestedAt:new Date().toISOString(),status:"pending",delivered:false};
+    overlay.resetRequests.push(req);
+    saveOverlay(true);
   }
-  alert("سُجّل طلب استعادة كلمة المرور للرقم "+no+" وسيعالجه مدير التدريب");
+  if(req.delivered)
+    return alert("طلب استعادة كلمة المرور للرقم "+no+" مسجّل أصلاً وسيعالجه مدير التدريب");
+  if(await insertResetRequest(req)){
+    req.delivered=true;saveOverlay(true);
+    alert("سُجّل طلب استعادة كلمة المرور للرقم "+no+" ووصل مدير التدريب لمعالجته");
+  }else{
+    alert("تعذّر إرسال طلب الاستعادة الآن ولم يصل مدير التدريب. حُفظ الطلب في هذا المتصفح وسنعيد إرساله تلقائياً عند فتح الصفحة مجدداً، وإن استمر التعذّر راجع مدير التدريب مباشرة.");
+  }
 }
 
 
@@ -1463,6 +1545,7 @@ $("loginBtn").onclick=()=>authAction(false);
 $("registerBtn").onclick=()=>authAction(true);
 $("logoutBtn").onclick=async()=>{await sb.auth.signOut();location.reload();};
 checkAuth();
+retryPendingResets(); /* إعادة إرسال طلبات استعادة لم تصل سابقاً */
 
 </script>
 </body>
