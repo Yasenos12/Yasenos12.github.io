@@ -1249,23 +1249,50 @@ async function saveAccount(){
   const dept=role==="مدرب قسم"?$("f_dept").value:"الكل";
   if(!e||!no)return alert("اختر الموظف");
   if(pass.length<6)return alert("كلمة المرور المؤقتة 6 أحرف على الأقل");
-  if(allAccounts().some(a=>String(a.no)===no&&(overlay.accounts||[]).some(x=>String(x.no)===no)))
-    return alert("يوجد حساب دخول مسجل بهذا الرقم الوظيفي");
-  if(sb){
-    /* عميل ثانوي حتى لا تتبدل جلسة الأدمن الحالية */
-    const tmp=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY,
-      {auth:{persistSession:false,autoRefreshToken:false,storageKey:"sadaa-signup-tmp"}});
-    const{error}=await tmp.auth.signUp({email:no+"@trainingpath.me",password:pass});
-    if(error)return alert(error.message);
-    await tmp.auth.signOut().catch(()=>{});
+  /* سجل حساب موجود لا يعني وجود حساب دخول فعلي: الحسابات المنقولة
+     من المنصة الأصلية لها سجل فقط. نحاول إنشاء حساب الدخول أولاً:
+     نجاحه يعني أنه لم يكن موجوداً فيُفعَّل السجل، وخطأ «مسجل أصلاً»
+     يعني أن حساب الدخول موجود فعلاً فتوجيهه لإعادة التعيين. */
+  const existing=allAccounts().find(a=>String(a.no)===no);
+  const migrated=!!existing;
+  if(!sb)return alert("تعذّر الاتصال، تحقق من الشبكة وحاول مجدداً");
+  const btn=document.querySelector("#modalBox .btn");
+  if(btn){btn.disabled=true;btn.textContent="جارٍ إنشاء الحساب…";}
+  /* عميل ثانوي حتى لا تتبدل جلسة الأدمن الحالية */
+  const tmp=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY,
+    {auth:{persistSession:false,autoRefreshToken:false,storageKey:"sadaa-signup-tmp"}});
+  let signData=null,signError=null;
+  try{
+    ({data:signData,error:signError}=await tmp.auth.signUp(
+      {email:no+"@trainingpath.me",password:pass}));
+  }catch(err){signError=err;}
+  await tmp.auth.signOut().catch(()=>{});
+  const already=signError&&(/already|registered|exists/i.test(
+      String(signError.message||"")+" "+String(signError.code||"")))
+    ||(signData&&signData.user&&Array.isArray(signData.user.identities)
+      &&signData.user.identities.length===0);
+  if(already){
+    if(btn){btn.disabled=false;btn.textContent="إنشاء الحساب";}
+    return alert("حساب الدخول للرقم "+no+" موجود فعلاً، فلا حاجة لإنشائه.\n"+
+      "إن نسي المستخدم كلمة مروره فاستخدم زر «إعادة تعيين» بجانب حسابه في قائمة الحسابات.");
+  }
+  if(signError){
+    if(btn){btn.disabled=false;btn.textContent="إنشاء الحساب";}
+    return alert("تعذّر إنشاء حساب الدخول: "+(signError.message||signError));
   }
   overlay.accounts=overlay.accounts||[];
   overlay.accounts=overlay.accounts.filter(a=>String(a.no)!==no);
-  overlay.accounts.push({no,name:e.name,email:$("f_email").value.trim(),role,dept,
-    status:"مفعّل",notice:"بانتظار الإشعار",createdAt:new Date().toISOString()});
+  overlay.accounts.push({...(existing||{}),no,name:e.name,
+    email:$("f_email").value.trim()||(existing?existing.email:"")||"",role,dept,
+    status:"مفعّل",notice:"بانتظار الإشعار",mustChangePassword:true,
+    createdAt:(existing&&existing.createdAt)||new Date().toISOString(),
+    activatedAt:new Date().toISOString()});
   overlay.revokedAdmins=(overlay.revokedAdmins||[]).filter(x=>String(x)!==no);
   saveOverlay();closeModal();renderUsers();
-  alert("أُنشئ حساب الدخول برقم "+no+" بدور "+role+" — سلّم كلمة المرور يدوياً");
+  alert(migrated
+    ?"فُعّل حساب الدخول المنقول برقم "+no+" بدور "+role+
+      " — لم يكن له حساب دخول فعلي فأُنشئ الآن. سلّم كلمة المرور يدوياً ليدخل بها مباشرة."
+    :"أُنشئ حساب الدخول برقم "+no+" بدور "+role+" — سلّم كلمة المرور يدوياً");
 }
 function accountEditModal(no){
   if(!guardAdmin())return;
@@ -1350,9 +1377,12 @@ async function saveResetPass(no){
   let ex=overlay.accounts.find(x=>String(x.no)===String(no));
   if(!ex){const a=allAccounts().find(x=>String(x.no)===String(no));ex={...a,no:String(no)};overlay.accounts.push(ex);}
   ex.notice="بانتظار الإشعار";ex.mustChangePassword=true;
+  if(data.created)ex.status="مفعّل";
   await markResetsDone(r=>String(r.no)===String(no));
   saveOverlay();closeModal();renderUsers();
-  alert("تم تغيير كلمة المرور فعلياً لحساب "+no+". سلّم الرمز الجديد للمستخدم ليدخل به مباشرة.");
+  alert(data.created
+    ?"لم يكن لحساب "+no+" حساب دخول فعلي (منقول من المنصة الأصلية)، فأُنشئ وفُعّل الآن بالرمز الجديد. سلّمه للمستخدم ليدخل به مباشرة."
+    :"تم تغيير كلمة المرور فعلياً لحساب "+no+". سلّم الرمز الجديد للمستخدم ليدخل به مباشرة.");
 }
 async function resolveReset(id){
   if(!guardAdmin())return;
