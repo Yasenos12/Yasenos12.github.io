@@ -908,31 +908,72 @@ function saveCourse(){
       ovAdd("courseSkills",{id:newId(),courseId:cid,skillId:sid,skillName:s?s.name:"",category:s?s.category:""});}});
   refreshData();closeModal();renderCourses();
 }
+let assignSel=new Set();   /* تحديد ثابت أثناء فتح النافذة، لا يضيع مع البحث/الفلتر */
+let assignVisible=[];      /* معرّفات الظاهرين حالياً (غير المسندين سابقاً) */
 function assignModal(cid){
   if(!guardEdit())return;
   const c=D.courses.find(x=>x.id===cid);
-  const enrolled=new Set(D.records.filter(r=>r.courseId===cid).map(r=>r.employeeId));
+  window._enrolled=new Set(D.records.filter(r=>r.courseId===cid).map(r=>r.employeeId));
+  assignSel=new Set();
   openModal(`<h3>إسناد موظفين — ${esc(c.title)}</h3>
-   <input id="asSearch" placeholder="بحث بالاسم أو الرقم…" style="width:100%" oninput="renderAssign(${cid})">
+   <div class="row" style="gap:10px">
+     <input id="asSearch" placeholder="بحث بالاسم أو الرقم…" style="flex:1" oninput="renderAssign(${cid})">
+     <select id="asDept" style="flex:1" onchange="renderAssign(${cid})">
+       <option value="">كل الأقسام</option>
+       ${depts().map(d=>`<option>${esc(d)}</option>`).join("")}
+     </select>
+   </div>
+   <div class="row" style="justify-content:space-between;margin-top:10px">
+     <span class="muted" id="asCount">المحدد: 0</span>
+     <span><button type="button" class="btn secondary small" onclick="selectVisibleAssign(${cid})">تحديد الظاهرين</button>
+     <button type="button" class="btn secondary small" onclick="clearAssign(${cid})">مسح التحديد</button></span>
+   </div>
    <div class="skillsBox" id="asList" style="max-height:340px;margin-top:10px"></div>
    ${modalFoot("إسناد المحددين",`saveAssign(${cid})`)}`);
-  window._enrolled=enrolled;renderAssign(cid);
+  renderAssign(cid);
+}
+function updAssignCount(){
+  const el=$("asCount");if(el)el.textContent="المحدد: "+assignSel.size;
+}
+function toggleAssign(ch){
+  const id=+ch.value;
+  if(ch.checked)assignSel.add(id);else assignSel.delete(id);
+  updAssignCount();
+}
+function selectVisibleAssign(cid){
+  assignVisible.forEach(id=>assignSel.add(id));
+  renderAssign(cid);
+}
+function clearAssign(cid){
+  assignSel.clear();
+  renderAssign(cid);
 }
 function renderAssign(cid){
   const q=$("asSearch").value.trim();
-  const list=scopeDept(D.staff).filter(e=>!q||e.name.includes(q)||String(e.employeeNo).includes(q)).slice(0,120);
-  $("asList").innerHTML=list.map(e=>`<label><input type="checkbox" class="asChk" value="${e.id}" ${window._enrolled.has(e.id)?"checked disabled":""}>
-    ${esc(e.name)} <span class="muted">— ${esc(e.employeeNo)} — ${esc(e.department)}</span></label>`).join("")
+  const dept=$("asDept").value;
+  const list=scopeDept(D.staff).filter(e=>
+    (!q||e.name.includes(q)||String(e.employeeNo).includes(q))&&
+    (!dept||deptMatch(e.department,dept)));
+  assignVisible=list.filter(e=>!window._enrolled.has(e.id)).map(e=>e.id);
+  $("asList").innerHTML=list.map(e=>{
+    const done=window._enrolled.has(e.id);
+    return `<label><input type="checkbox" class="asChk" value="${e.id}" onchange="toggleAssign(this)"
+      ${done?"checked disabled":assignSel.has(e.id)?"checked":""}>
+      ${esc(e.name)} <span class="muted">— ${esc(e.employeeNo)} — ${esc(e.department)}${done?" — مسند سابقاً":""}</span></label>`;}).join("")
     ||`<div class="empty">لا نتائج</div>`;
+  updAssignCount();
 }
 function saveAssign(cid){
   if(!guardEdit())return;
+  if(!assignSel.size)return alert("اختر موظفاً واحداً على الأقل للإسناد");
   const c=D.courses.find(x=>x.id===cid);
-  [...document.querySelectorAll(".asChk:checked:not(:disabled)")].forEach(ch=>{
-    const e=D.staff.find(x=>x.id===+ch.value);if(!e)return;
+  [...assignSel].forEach(id=>{
+    if(window._enrolled.has(id))return;   /* لا تكرار للمسند سابقاً */
+    const e=D.staff.find(x=>x.id===id);if(!e)return;
     ovAdd("records",{id:newId(),employeeId:e.id,employeeNo:e.employeeNo,employeeName:e.name,
       department:e.department,courseId:cid,courseTitle:c.title,courseStartDate:c.startDate,
       courseHours:c.hours,attendance:"present",hoursCompleted:c.hours,notes:null});});
+  assignSel.clear();
   refreshData();closeModal();renderCourses();
 }
 function attendanceModal(cid){
