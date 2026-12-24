@@ -72,6 +72,13 @@ section.page.active{display:block}
 .modal label{display:block;margin:12px 0 4px;font-size:21px;color:var(--muted)}
 .modal input,.modal select,.modal textarea{width:100%}
 .modal .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.empResults{border:1px solid var(--line);border-radius:12px;margin-top:6px;max-height:300px;overflow-y:auto;display:none;background:#fff}
+.empResults.open{display:block}
+.empResults button{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:right;background:none;border:none;border-bottom:1px solid var(--line);padding:10px 14px;font-size:20px;color:var(--text);cursor:pointer}
+.empResults button:last-child{border-bottom:none}
+.empResults button:hover,.empResults button.sel{background:#f3eefc}
+.empResults .muted{font-size:18px}
+.empResults .none{padding:12px 14px;color:var(--muted);font-size:20px}
 .skillsBox{max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:10px 14px}
 .skillsBox h4{margin:10px 0 4px;color:var(--teal);font-size:21px}
 .skillsBox label{display:flex;gap:8px;align-items:center;margin:3px 0;color:var(--text);font-size:20px}
@@ -1162,7 +1169,7 @@ function accountModal(){
   if(!guardAdmin())return;
   openModal(`<h3>إنشاء حساب دخول</h3>
    <p class="muted">الرقم الوظيفي هو معرّف الدخول، وكلمة المرور المؤقتة تُسلَّم يدوياً.</p>
-   ${fld("الموظف *",`<select id="f_emp" onchange="accEmpChanged()">${empOptions()}</select>`)}
+   ${fld("الموظف * — ابحث بالاسم أو الرقم الوظيفي أو القسم",`<input id="f_empSearch" autocomplete="off" placeholder="اكتب للبحث واختر من النتائج" oninput="accEmpSearch()" onkeydown="accEmpKey(event)"><input type="hidden" id="f_emp"><div id="f_empResults" class="empResults"></div>`)}
    <div class="grid2"><div>${fld("الرقم الوظيفي",`<input id="f_no" readonly>`)}</div>
    <div>${fld("كلمة المرور المؤقتة * (6 أحرف على الأقل)",`<input id="f_pass" type="password" placeholder="6 أحرف على الأقل">`)}</div></div>
    <div class="grid2"><div>${fld("الدور *",`<select id="f_role" onchange="accRoleChanged()">
@@ -1170,7 +1177,59 @@ function accountModal(){
    <div>${fld("القسم (لمدرب القسم)",`<select id="f_dept">${depts().map(d=>`<option>${esc(d)}</option>`).join("")}</select>`)}</div></div>
    ${fld("البريد الإلكتروني (اختياري)",inp("f_email","","name@sadaa.example"))}
    ${modalFoot("إنشاء الحساب","saveAccount()")}`);
-  accEmpChanged();accRoleChanged();
+  accRoleChanged();setTimeout(()=>{const i=$("f_empSearch");if(i)i.focus();},50);
+}
+/* بحث الموظفين في نافذة إنشاء الحساب: عربي/إنجليزي/أرقام */
+function normSearch(v){
+  return String(v||"").toLowerCase()
+    .replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    .replace(/[ً-ٰٟ]/g,"")
+    .replace(/[إأآا]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي").replace(/ؤ/g,"و").replace(/ئ/g,"ي")
+    .replace(/\s+/g," ").trim();
+}
+function accEmpMatches(q){
+  const nq=normSearch(q);if(!nq)return[];
+  const terms=nq.split(" ");
+  const hasAcc=new Set(allAccounts().map(a=>String(a.no)));
+  return (D.staff||[]).map(e=>{
+    const name=normSearch(e.name),no=normSearch(e.employeeNo),dept=normSearch(e.department);
+    const hay=name+" "+no+" "+dept;
+    if(!terms.every(t=>hay.includes(t)))return null;
+    let score=0;
+    if(no===nq)score+=100;else if(no.startsWith(nq))score+=60;
+    if(name.startsWith(nq))score+=50;else if(name.includes(nq))score+=30;
+    if(dept.includes(nq))score+=10;
+    return{e,score,hasAcc:hasAcc.has(String(e.employeeNo))};
+  }).filter(Boolean).sort((a,b)=>b.score-a.score||String(a.e.name).localeCompare(String(b.e.name),"ar")).slice(0,12);
+}
+function accEmpSearch(){
+  const box=$("f_empResults");if(!box)return;
+  const q=$("f_empSearch").value;
+  if($("f_emp").value&&q!==$("f_empSearch").dataset.picked){$("f_emp").value="";$("f_no").value="";}
+  if(!normSearch(q)){box.className="empResults";box.innerHTML="";return;}
+  const hits=accEmpMatches(q);
+  box.className="empResults open";
+  box.innerHTML=hits.length?hits.map((h,i)=>`<button type="button" class="${i===0?"sel":""}" onclick="accEmpPick(${h.e.id})">
+    <span><b>${esc(h.e.name)}</b> <span class="muted">— ${esc(h.e.employeeNo||"—")} — ${esc(h.e.department||"")}</span></span>
+    ${h.hasAcc?`<span class="badge amber">لديه حساب</span>`:""}</button>`).join("")
+    :`<div class="none">لا نتائج مطابقة — جرّب الاسم أو الرقم الوظيفي أو القسم</div>`;
+}
+function accEmpPick(id){
+  const e=(D.staff||[]).find(x=>x.id===id);if(!e)return;
+  $("f_emp").value=e.id;
+  $("f_empSearch").value=e.name+" — "+(e.employeeNo||"")+" — "+(e.department||"");
+  $("f_empSearch").dataset.picked=$("f_empSearch").value;
+  const box=$("f_empResults");box.className="empResults";box.innerHTML="";
+  accEmpChanged();
+}
+function accEmpKey(ev){
+  if(ev.key==="Enter"){
+    ev.preventDefault();
+    const hits=accEmpMatches($("f_empSearch").value);
+    if(hits.length)accEmpPick(hits[0].e.id);
+  }else if(ev.key==="Escape"){
+    const box=$("f_empResults");if(box){box.className="empResults";box.innerHTML="";}
+  }
 }
 function accEmpChanged(){
   const e=D.staff.find(x=>x.id===+$("f_emp").value);if(!e)return;
