@@ -851,15 +851,32 @@ function renderCourses(){
       <button class="btn danger small" onclick="delItem('courses',${c.id},'الدورة ${esc(c.title)}')">حذف</button></td></tr>`;}).join("")
     ||`<tr><td colspan="9" class="empty">لا نتائج</td></tr>`;
 }
+function updDeptCount(){
+  const el=$("deptCount");if(el)el.textContent="المحدد: "+document.querySelectorAll(".deptChk:checked").length;
+}
+function toggleCourseDepts(all){
+  document.querySelectorAll(".deptChk:not(:disabled)").forEach(x=>x.checked=all);
+  updDeptCount();
+}
 function courseModal(id){
   if(!guardEdit())return;
   editId=id??null;const c=id?D.courses.find(x=>x.id===id):{};
   const linked=new Set(D.courseSkills.filter(x=>x.courseId===id).map(x=>x.skillId));
   const cats={};D.skills.forEach(s=>{(cats[s.category||"أخرى"]=cats[s.category||"أخرى"]||[]).push(s);});
+  const curDepts=new Set((Array.isArray(c.departments)&&c.departments.length?c.departments:[c.department])
+    .map(d=>d&&normalizeDeptName(d)).filter(Boolean));
+  if(isTrainer()&&myDept())curDepts.add(myDept());
+  const deptBox=`<div class="row" style="justify-content:space-between;margin-bottom:6px">
+     <span class="muted" id="deptCount">المحدد: ${curDepts.size}</span>
+     ${isTrainer()?"":`<span><button type="button" class="btn secondary small" onclick="toggleCourseDepts(true)">تحديد الكل</button>
+     <button type="button" class="btn secondary small" onclick="toggleCourseDepts(false)">مسح</button></span>`}</div>
+    <div class="skillsBox" style="max-height:190px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 14px">
+    ${depts().map(d=>`<label><input type="checkbox" class="deptChk" value="${esc(d)}" onchange="updDeptCount()" ${curDepts.has(d)?"checked":""} ${isTrainer()?"disabled":""}>${esc(d)}</label>`).join("")}</div>
+    ${isTrainer()?`<div class="muted" style="margin-top:6px">مدرب القسم مقيد بقسمه: ${esc(myDept())}</div>`:""}`;
   openModal(`<h3>${id?"تعديل دورة":"إضافة دورة تدريبية"}</h3>
    ${fld("عنوان الدورة",inp("f_title",c.title))}
-   <div class="grid2"><div>${fld("المدرب / الجهة",inp("f_provider",c.provider))}</div>
-   <div>${fld("القسم",`<select id="f_dept">${depts().map(d=>`<option ${d===c.department?"selected":""}>${esc(d)}</option>`).join("")}</select>`)}</div></div>
+   ${fld("المدرب / الجهة",inp("f_provider",c.provider))}
+   ${fld("الأقسام",deptBox)}
    <div class="grid2"><div>${fld("النوع",`<select id="f_type"><option value="internal">داخلية</option><option value="external" ${c.courseType==="external"?"selected":""}>خارجية</option></select>`)}</div>
    <div>${fld("الحالة",`<select id="f_status">${["planned","ongoing","completed","cancelled"].map(s=>`<option value="${s}" ${s===c.status?"selected":""}>${courseStatus(s)}</option>`).join("")}</select>`)}</div></div>
    <div class="grid2"><div>${fld("التاريخ",`<input id="f_date" type="date" value="${esc(c.startDate||"")}">`)}</div>
@@ -873,8 +890,10 @@ function courseModal(id){
 }
 function saveCourse(){
   if(!guardEdit())return;
-  const v={title:$("f_title").value.trim(),provider:$("f_provider").value.trim(),department:$("f_dept").value,
-    departments:[$("f_dept").value],courseType:$("f_type").value,status:$("f_status").value,
+  const chosenDepts=[...document.querySelectorAll(".deptChk:checked")].map(x=>x.value);
+  if(!chosenDepts.length)return alert("اختر قسماً واحداً على الأقل");
+  const v={title:$("f_title").value.trim(),provider:$("f_provider").value.trim(),department:chosenDepts[0],
+    departments:chosenDepts,courseType:$("f_type").value,status:$("f_status").value,
     startDate:$("f_date").value||null,hours:parseFloat($("f_hours").value)||0,code:$("f_code").value.trim(),
     location:$("f_loc").value.trim(),notes:$("f_notes").value.trim()||null};
   if(!v.title)return alert("أدخل عنوان الدورة");
