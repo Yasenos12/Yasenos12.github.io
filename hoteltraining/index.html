@@ -626,6 +626,61 @@ function hijriNow(){
   const m=num.find(x=>x.type==="month")?.value||"",y=num.find(x=>x.type==="year")?.value||"";
   return {key:y+"-"+m,label:month+" "+year.replace(/\s*هـ\s*$/,"")+" هـ"};
 }
+/* ===== التاريخ الهجري (تقويم أم القرى) ===== */
+const HIJRI_MONTHS=["محرم","صفر","ربيع الأول","ربيع الآخر","جمادى الأولى","جمادى الآخرة","رجب","شعبان","رمضان","شوال","ذو القعدة","ذو الحجة"];
+const _hijriFmt=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura-nu-latn",{day:"numeric",month:"numeric",year:"numeric",timeZone:"UTC"});
+function hijriPartsOf(date){
+  const parts=_hijriFmt.formatToParts(date),get=t=>+parts.find(x=>x.type===t).value;
+  return {y:get("year"),m:get("month"),d:get("day")};
+}
+function hijriToday(){const n=new Date();return hijriPartsOf(new Date(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate(),12)));}
+function gregorianISOToHijri(iso){
+  const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso||""));if(!m)return null;
+  return hijriPartsOf(new Date(Date.UTC(+m[1],+m[2]-1,+m[3],12)));
+}
+/* تحويل هجري ← ميلادي بالبحث الثنائي على تقويم أم القرى نفسه،
+   فلا يوجد تاريخ ميلادي يقابل يوماً غير موجود في الشهر (مثل 30 في شهر من 29) */
+function hijriToGregorianISO(y,m,d){
+  const target=((y*12)+(m-1))*31+d,DAY=86400000;
+  let lo=Math.floor(Date.UTC(1900,0,1)/DAY),hi=Math.floor(Date.UTC(2200,0,1)/DAY);
+  while(lo<=hi){
+    const mid=Math.floor((lo+hi)/2),h=hijriPartsOf(new Date(mid*DAY+DAY/2));
+    const val=((h.y*12)+(h.m-1))*31+h.d;
+    if(val===target)return new Date(mid*DAY).toISOString().slice(0,10);
+    if(val<target)lo=mid+1;else hi=mid-1;
+  }
+  return null;
+}
+const hijriISO=(y,m,d)=>y+"-"+String(m).padStart(2,"0")+"-"+String(d).padStart(2,"0");
+function hijriLabel(h){return h?h.d+" "+HIJRI_MONTHS[h.m-1]+" "+h.y+" هـ":"";}
+function gregorianLabel(iso){
+  const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso||""));if(!m)return "";
+  return new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn",{weekday:"long",day:"numeric",month:"long",year:"numeric",timeZone:"UTC"})
+    .format(new Date(Date.UTC(+m[1],+m[2]-1,+m[3],12)))+" م";
+}
+/* عرض تاريخ الدورة: الهجري أولاً ثم الميلادي المحفوظ في startDate كما كان */
+function courseDateHTML(c){
+  const h=c.startDateHijri?(()=>{const m=/^(\d+)-(\d+)-(\d+)/.exec(c.startDateHijri);return m?{y:+m[1],m:+m[2],d:+m[3]}:null;})()
+    :gregorianISOToHijri(c.startDate);
+  if(!h&&!c.startDate)return "—";
+  return esc(hijriLabel(h)||"—")+(c.startDate?`<div class="muted">${esc(gregorianLabel(c.startDate))}</div>`:"");
+}
+function readCourseDate(){
+  const d=+$("f_hDay").value,m=+$("f_hMonth").value,y=+$("f_hYear").value;
+  if(!d&&!m&&!y)return {hijri:null,gregorian:null};
+  if(!d||!m||!y)return {error:"أكمل اختيار التاريخ الهجري: اليوم والشهر والسنة، أو اتركها كلها فارغة"};
+  const gregorian=hijriToGregorianISO(y,m,d);
+  if(!gregorian)return {error:"يوم "+d+" غير موجود في شهر "+HIJRI_MONTHS[m-1]+" "+y+" هـ، فهذا الشهر 29 يوماً — اختر يوماً آخر"};
+  return {hijri:hijriISO(y,m,d),gregorian};
+}
+function updCourseDate(){
+  const el=$("f_dateGreg");if(!el)return;
+  const r=readCourseDate();
+  if(r.error){el.textContent=r.error;el.style.color="var(--red)";return;}
+  el.style.color="";
+  el.textContent=r.gregorian?("المقابل الميلادي: "+gregorianLabel(r.gregorian)+" ("+r.gregorian+")")
+    :"المقابل الميلادي: — (بدون تاريخ)";
+}
 function monthlyPlans(){return Array.isArray(overlay.monthlyPlans)?overlay.monthlyPlans:[];}
 function planFor(id,key){return monthlyPlans().find(x=>x.trainerId===id&&x.monthKey===(key||hijriNow().key));}
 function planTotals(list){return list.reduce((a,x)=>({newStaff:a.newStaff+(+x.newStaff||0),refresher:a.refresher+(+x.refresher||0),activities:a.activities+(+x.activities||0),completed:a.completed+(x.completed?1:0)}),{newStaff:0,refresher:0,activities:0,completed:0});}
@@ -856,7 +911,7 @@ function renderCourses(){
       <div><span class="badge teal">${n} مشارك</span></div></td>
     <td>${esc(c.provider||"—")}</td><td>${esc((c.departments||[c.department]).filter(Boolean).join("، "))}</td>
     <td>${c.courseType==="internal"?"داخلية":c.courseType==="external"?"خارجية":esc(c.courseType||"—")}</td>
-    <td>${esc(c.startDate||"—")}</td><td>${c.hours??"—"} ساعة</td><td>${esc(c.location||"—")}</td>
+    <td>${courseDateHTML(c)}</td><td>${c.hours??"—"} ساعة</td><td>${esc(c.location||"—")}</td>
     <td><span class="badge ${c.status==="completed"?"green":"amber"}">${courseStatus(c.status)}</span></td>
     <td style="white-space:nowrap">
       <button class="btn secondary small" onclick="assignModal(${c.id})">إسناد موظفين</button>
@@ -887,28 +942,45 @@ function courseModal(id){
     <div class="skillsBox" style="max-height:190px;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 14px">
     ${depts().map(d=>`<label><input type="checkbox" class="deptChk" value="${esc(d)}" onchange="updDeptCount()" ${curDepts.has(d)?"checked":""} ${isTrainer()?"disabled":""}>${esc(d)}</label>`).join("")}</div>
     ${isTrainer()?`<div class="muted" style="margin-top:6px">مدرب القسم مقيد بقسمه: ${esc(myDept())}</div>`:""}`;
+  const curHijri=c.startDateHijri?(()=>{const m=/^(\d+)-(\d+)-(\d+)/.exec(c.startDateHijri);return m?{y:+m[1],m:+m[2],d:+m[3]}:null;})()
+    :gregorianISOToHijri(c.startDate);
+  const initHijri=curHijri||(id?null:hijriToday());
+  const thisHijriYear=hijriToday().y;
+  const yFrom=Math.min(thisHijriYear-5,initHijri?initHijri.y:thisHijriYear);
+  const yTo=Math.max(thisHijriYear+10,initHijri?initHijri.y:thisHijriYear);
+  const dateBox=`<div style="display:grid;grid-template-columns:90px 1fr 110px;gap:10px">
+     <select id="f_hDay" aria-label="اليوم الهجري" onchange="updCourseDate()"><option value="">اليوم</option>
+       ${Array.from({length:30},(_,i)=>i+1).map(d=>`<option value="${d}" ${initHijri&&d===initHijri.d?"selected":""}>${d}</option>`).join("")}</select>
+     <select id="f_hMonth" aria-label="الشهر الهجري" onchange="updCourseDate()"><option value="">الشهر</option>
+       ${HIJRI_MONTHS.map((name,i)=>`<option value="${i+1}" ${initHijri&&i+1===initHijri.m?"selected":""}>${name}</option>`).join("")}</select>
+     <select id="f_hYear" aria-label="السنة الهجرية" onchange="updCourseDate()"><option value="">السنة</option>
+       ${Array.from({length:yTo-yFrom+1},(_,i)=>yFrom+i).map(y=>`<option value="${y}" ${initHijri&&y===initHijri.y?"selected":""}>${y} هـ</option>`).join("")}</select></div>
+     <div class="muted" id="f_dateGreg" style="margin-top:6px"></div>`;
   openModal(`<h3>${id?"تعديل دورة":"إضافة دورة تدريبية"}</h3>
    ${fld("عنوان الدورة",inp("f_title",c.title))}
    ${fld("المدرب / الجهة",inp("f_provider",c.provider))}
    ${fld("الأقسام",deptBox)}
    <div class="grid2"><div>${fld("النوع",`<select id="f_type"><option value="internal">داخلية</option><option value="external" ${c.courseType==="external"?"selected":""}>خارجية</option></select>`)}</div>
    <div>${fld("الحالة",`<select id="f_status">${["planned","ongoing","completed","cancelled"].map(s=>`<option value="${s}" ${s===c.status?"selected":""}>${courseStatus(s)}</option>`).join("")}</select>`)}</div></div>
-   <div class="grid2"><div>${fld("التاريخ",`<input id="f_date" type="date" value="${esc(c.startDate||"")}">`)}</div>
-   <div>${fld("المدة (ساعات)",`<input id="f_hours" type="number" min="0" step="0.5" value="${c.hours??""}">`)}</div></div>
-   <div class="grid2"><div>${fld("رقم الدورة",inp("f_code",c.code||""))}</div>
-   <div>${fld("المكان",inp("f_loc",c.location))}</div></div>
+   ${fld("التاريخ الهجري (اليوم / الشهر / السنة)",dateBox)}
+   <div class="grid2"><div>${fld("المدة (ساعات)",`<input id="f_hours" type="number" min="0" step="0.5" value="${c.hours??""}">`)}</div>
+   <div>${fld("رقم الدورة",inp("f_code",c.code||""))}</div></div>
+   ${fld("المكان",inp("f_loc",c.location))}
    ${fld("الوصف",`<textarea id="f_notes" rows="2">${esc(c.notes||"")}</textarea>`)}
    ${fld("المهارات المرتبطة",`<div class="skillsBox">${Object.entries(cats).map(([cat,ss])=>
      `<h4>${esc(cat)}</h4>`+ss.map(s=>`<label><input type="checkbox" class="skChk" value="${s.id}" ${linked.has(s.id)?"checked":""}>${esc(s.name)}</label>`).join("")).join("")}</div>`)}
    ${modalFoot("حفظ الدورة","saveCourse()")}`);
+  updCourseDate();
 }
 function saveCourse(){
   if(!guardEdit())return;
   const chosenDepts=[...document.querySelectorAll(".deptChk:checked")].map(x=>x.value);
   if(!chosenDepts.length)return alert("اختر قسماً واحداً على الأقل");
+  const cd=readCourseDate();
+  if(cd.error)return alert(cd.error);
   const v={title:$("f_title").value.trim(),provider:$("f_provider").value.trim(),department:chosenDepts[0],
     departments:chosenDepts,courseType:$("f_type").value,status:$("f_status").value,
-    startDate:$("f_date").value||null,hours:parseFloat($("f_hours").value)||0,code:$("f_code").value.trim(),
+    startDate:cd.gregorian,startDateHijri:cd.hijri,hours:parseFloat($("f_hours").value)||0,code:$("f_code").value.trim(),
     location:$("f_loc").value.trim(),notes:$("f_notes").value.trim()||null};
   if(!v.title)return alert("أدخل عنوان الدورة");
   let cid=editId;
@@ -994,7 +1066,7 @@ function attendanceModal(cid){
   const c=D.courses.find(x=>x.id===cid);
   const recs=D.records.filter(r=>r.courseId===cid);
   openModal(`<h3>كشف حضور — ${esc(c.title)}</h3>
-   <p class="muted">${esc(c.startDate||"")} — ${c.hours} ساعة — ${recs.length} مشارك</p>
+   <p class="muted">${courseDateHTML(c)} — ${c.hours} ساعة — ${recs.length} مشارك</p>
    <table><thead><tr><th>الموظف</th><th>الإدارة</th><th>الحضور</th><th>الساعات</th></tr></thead><tbody>
    ${recs.map(r=>`<tr><td>${esc(r.employeeName)}</td><td>${esc(r.department)}</td>
      <td>${attBadge(r.attendance)}</td><td>${r.hoursCompleted??"—"}</td></tr>`).join("")
