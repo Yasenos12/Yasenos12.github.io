@@ -1268,15 +1268,32 @@ async function saveResetPass(no){
     if(error)return alert(error.message);
     closeModal();alert("تم تغيير كلمة مرور حسابك");return;
   }
-  /* لا يمكن تغيير كلمة مرور مستخدم آخر من المتصفح دون مفتاح خدمة؛
-     تُسجَّل إعادة التعيين ويُعلَّم الحساب بانتظار الإشعار لتسليمها يدوياً */
+  /* حساب آخر: التغيير الفعلي يتم عبر دالة خادم تتحقق من صلاحية
+     مدير التدريب؛ لا تُعلَّم الطلبات منجزة إلا بعد نجاحها */
+  if(!sb)return alert("تعذّر الاتصال، تحقق من الشبكة وحاول مجدداً");
+  const btn=document.querySelector("#modalBox .btn");
+  if(btn){btn.disabled=true;btn.textContent="جارٍ تغيير كلمة المرور…";}
+  let data=null,error=null;
+  try{
+    ({data,error}=await sb.functions.invoke("reset-user-password",
+      {body:{no:String(no),password:pass}}));
+  }catch(e){error=e;}
+  if(error||!data||data.ok!==true){
+    let msg=(data&&data.error)||"";
+    if(!msg&&error&&error.context){
+      try{const j=await error.context.clone().json();msg=j.error||"";}catch(e){}
+    }
+    if(!msg)msg="تعذّر الوصول إلى خدمة إعادة التعيين";
+    if(btn){btn.disabled=false;btn.textContent="إعادة التعيين";}
+    return alert("تعذّر تغيير كلمة المرور: "+msg+"\nلم يتغير شيء ولم تُعلَّم طلبات الاستعادة منجزة.");
+  }
   overlay.accounts=overlay.accounts||[];
   let ex=overlay.accounts.find(x=>String(x.no)===String(no));
   if(!ex){const a=allAccounts().find(x=>String(x.no)===String(no));ex={...a,no:String(no)};overlay.accounts.push(ex);}
   ex.notice="بانتظار الإشعار";ex.mustChangePassword=true;
   await markResetsDone(r=>String(r.no)===String(no));
   saveOverlay();closeModal();renderUsers();
-  alert("سُجّلت إعادة التعيين لحساب "+no+" وعُلّم بانتظار الإشعار. تغيير كلمة مرور مستخدم آخر فعلياً يتطلب دخول المستخدم نفسه، فسلّمها يدوياً ليغيّرها عند أول دخول.");
+  alert("تم تغيير كلمة المرور فعلياً لحساب "+no+". سلّم الرمز الجديد للمستخدم ليدخل به مباشرة.");
 }
 async function resolveReset(id){
   if(!guardAdmin())return;
