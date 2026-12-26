@@ -1773,7 +1773,7 @@ async function checkAuth(){
   if(session&&!started){started=true;init();}
 }
 $("loginBtn").onclick=()=>authAction(false);
-$("registerBtn").onclick=()=>authAction(true);
+// register removed
 $("logoutBtn").onclick=async()=>{await sb.auth.signOut();location.reload();};
 checkAuth();
 retryPendingResets(); /* إعادة إرسال طلبات استعادة لم تصل سابقاً */
