@@ -87,7 +87,17 @@ section.page.active{display:block}
 @media(max-width:900px){aside{width:210px;flex-basis:210px}main{padding:16px}}
 @media print{aside,.no-print{display:none!important}main{padding:0}body{background:#fff}.card{box-shadow:none}}
 </style>
-</head>
+<style>
+#authWrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#2b1245,#4b1d7a 55%,#0f766e);padding:24px}
+#authWrap section{background:#fff;border-radius:24px;box-shadow:0 24px 60px rgba(0,0,0,.35);max-width:430px;width:100%;padding:38px 36px;text-align:center}
+#authWrap img{max-width:210px!important}
+#authWrap h1{font-size:28px!important}
+#authWrap .row{flex-direction:column;gap:12px}
+#authWrap input{width:100%;padding:13px 16px;border:1.5px solid #ddd6ea;border-radius:12px;font-size:16px;text-align:center}
+#authWrap input:focus{outline:none;border-color:var(--purple)}
+#loginBtn{width:100%;padding:13px;font-size:17px;border-radius:12px}
+#authWrap .btn.secondary{border:none;background:none;color:var(--purple);text-decoration:underline;padding:4px}
+</style></head>
 <body>
 
 <div id="authWrap">
