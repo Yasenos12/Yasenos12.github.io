@@ -1677,7 +1677,7 @@ async function setStatus(i,status){
   if(status==="mastered"&&!entry.masteredDate)entry.masteredDate=new Date().toISOString().slice(0,10);
   await upsertProgress(e,entry);renderTasksPage();
 }
-const HIJRI_MONTHS=["محرم","صفر","ربيع الأول","ربيع الآخر","جمادى الأولى","جمادى الآخرة","رجب","شعبان","رمضان","شوال","ذو القعدة","ذو الحجة"];
+const TASK_HIJRI_MONTHS=["محرم","صفر","ربيع الأول","ربيع الآخر","جمادى الأولى","جمادى الآخرة","رجب","شعبان","رمضان","شوال","ذو القعدة","ذو الحجة"];
 function gregToHijri(iso){if(!iso)return null;try{const p=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura",{day:"numeric",month:"numeric",year:"numeric"}).formatToParts(new Date(iso+"T12:00:00"));
 const g=t=>+p.find(x=>x.type===t).value;return{d:g("day"),m:g("month"),y:g("year")};}catch(e){return null;}}
 function hijriToGreg(d,m,y){const base=new Date(Date.UTC(622,6,16));let lo=0,hi=600000;
@@ -1688,7 +1688,7 @@ function hijriPicker(i,iso){
   const h=gregToHijri(iso)||gregToHijri(new Date().toISOString().slice(0,10));
   const dis=isViewer()?"disabled":"";
   const days=Array.from({length:30},(_,k)=>`<option ${k+1===h.d?"selected":""}>${k+1}</option>`).join("");
-  const months=HIJRI_MONTHS.map((n,k)=>`<option value="${k+1}" ${k+1===h.m?"selected":""}>${n}</option>`).join("");
+  const months=TASK_HIJRI_MONTHS.map((n,k)=>`<option value="${k+1}" ${k+1===h.m?"selected":""}>${n}</option>`).join("");
   const years=Array.from({length:11},(_,k)=>h.y-5+k).map(y=>`<option ${y===h.y?"selected":""}>${y}</option>`).join("");
   return`<span style="white-space:nowrap"><select ${dis} onchange="setHijriDate(${i},this)" data-part="d">${days}</select>
   <select ${dis} onchange="setHijriDate(${i},this)" data-part="m">${months}</select>
