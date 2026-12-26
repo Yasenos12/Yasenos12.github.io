@@ -590,7 +590,7 @@ function buildPages(){
         <input id="search" placeholder="بحث في المهام…" style="flex:2;min-width:180px">
         <select id="filter"><option value="all">الكل</option><option value="not_started">لم يبدأ</option>
         <option value="in_training">قيد التدريب</option><option value="mastered">متقن</option></select></div>
-      <table><thead><tr><th style="width:44px">م</th><th>المهمة</th><th style="width:190px">الحالة</th><th style="width:170px">تاريخ الإتقان</th></tr></thead>
+      <table><thead><tr><th style="width:44px">م</th><th>المهمة</th><th style="width:190px">الحالة</th><th style="width:170px">تاريخ الإتقان</th><th class="no-print" style="width:90px"></th></tr></thead>
       <tbody id="taskRows"></tbody></table>
       <h3>ملاحظات عامة</h3>
       <textarea id="notes" rows="3" style="width:100%" placeholder="ملاحظات التدريب…"></textarea>
@@ -1578,6 +1578,8 @@ const STATUS={not_started:"لم يبدأ",in_training:"قيد التدريب",ma
 let ROLES=[],employees=[],selectedId=null;
 async function loadTasks(){
   ROLES=await loadJSON("data/tasks.json");
+  if(sb){const{data:ov}=await sb.from("sadaa_task_overrides").select("*");
+    (ov||[]).forEach(o=>{const r=ROLES.find(x=>x.role===o.id);if(r&&Array.isArray(o.data.tasks))r.tasks=o.data.tasks;});}
   $("newRole").innerHTML=ROLES.map(r=>`<option>${esc(r.role)}</option>`).join("");
   if(sb){
     const{data:emps,error}=await sb.from("employees").select("*").order("created_at");
@@ -1630,9 +1632,26 @@ function renderTaskRows(){
     const opts=Object.entries(STATUS).map(([v,l])=>`<option value="${v}" ${v===p.status?"selected":""}>${l}</option>`).join("");
     return`<tr><td>${i+1}</td><td>${esc(task)}</td>
     <td><select class="st-${p.status}" ${isViewer()?"disabled":""} onchange="setStatus(${i},this.value)">${opts}</select></td>
-    <td><input type="date" ${isViewer()?"disabled":""} value="${p.masteredDate||""}" onchange="setDate(${i},this.value)"></td></tr>`;}).join("");
+    <td><input type="date" ${isViewer()?"disabled":""} value="${p.masteredDate||""}" onchange="setDate(${i},this.value)"></td>
+    <td class="no-print">${isViewer()?"":`<button class="btn secondary" title="تعديل المهمة" onclick="editTask(${i})">✏️</button> <button class="btn danger" title="حذف المهمة" onclick="deleteTask(${i})">🗑</button>`}</td></tr>`;}).join("");
 }
 function selectEmp(id){selectedId=id;renderTasksPage();}
+async function saveTaskOverride(role){
+  const r=ROLES.find(x=>x.role===role);if(!r)return;
+  if(sb){const{error}=await sb.from("sadaa_task_overrides").upsert({id:role,data:{tasks:r.tasks},updated_at:new Date().toISOString()});
+    if(error){alert("خطأ في الحفظ: "+error.message);return;}}
+  renderTasksPage();
+}
+async function editTask(i){
+  if(!guardEdit())return;const e=currentEmp();const r=ROLES.find(x=>x.role===e.role);if(!r)return;
+  const v=prompt("نص المهمة:",r.tasks[i]);if(v===null||!v.trim())return;
+  r.tasks[i]=v.trim();await saveTaskOverride(e.role);
+}
+async function deleteTask(i){
+  if(!guardEdit())return;const e=currentEmp();const r=ROLES.find(x=>x.role===e.role);if(!r)return;
+  if(!confirm("حذف هذه المهمة من قائمة "+e.role+"؟\n"+r.tasks[i]))return;
+  r.tasks.splice(i,1);await saveTaskOverride(e.role);
+}
 async function upsertProgress(e,entry){
   if(sb){const{error}=await sb.from("progress").upsert({employee_id:e.id,task_index:entry.taskIndex,
     status:entry.status,mastered_date:entry.masteredDate||null});
